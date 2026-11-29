@@ -275,3 +275,110 @@ def test_tree_entry_rejects_directory_path():
             name="src/main.py",
             object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
         )
+
+
+
+from mini_git.objects import serialize_tree
+
+
+def test_serialize_empty_tree():
+
+    result = serialize_tree([])
+
+    assert result == b""
+
+
+def test_serialize_single_tree_entry():
+
+    entry = TreeEntry(
+        mode="100644",
+        name="main.py",
+        object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    result = serialize_tree([entry])
+
+    expected = (
+        b"100644 main.py\0"
+        + bytes.fromhex(
+            "86bbd86772f7c496c400c5bef7009f057f17f235"
+        )
+    )
+
+    assert result == expected
+
+
+def test_serialized_hash_is_20_bytes():
+
+    entry = TreeEntry(
+        mode="100644",
+        name="main.py",
+        object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    result = serialize_tree([entry])
+
+    # Metadata is 15 bytes
+    assert len(result[15:]) == 20
+
+
+def test_serialize_multiple_entries():
+
+    entry1 = TreeEntry(
+        "100644",
+        "main.py",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    entry2 = TreeEntry(
+        "100644",
+        "README.md",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    result = serialize_tree([entry1, entry2])
+
+    assert result.startswith(b"100644 README.md\0")
+    assert b"100644 main.py\0" in result
+
+
+def test_tree_entries_are_sorted():
+
+    entry1 = TreeEntry(
+        "100644",
+        "zebra.txt",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    entry2 = TreeEntry(
+        "100644",
+        "apple.txt",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    result = serialize_tree([entry1, entry2])
+
+    assert result.startswith(b"100644 apple.txt\0")
+
+
+
+def test_tree_directory_sorting():
+
+    directory = TreeEntry(
+        "40000",
+        "src",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    file_entry = TreeEntry(
+        "100644",
+        "src.txt",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    result = serialize_tree([file_entry, directory])
+
+    # Git treats directory names as if they end with '/'
+    # '.' (46) comes before '/' (47)
+    assert result.startswith(b"100644 src.txt\0")
+
