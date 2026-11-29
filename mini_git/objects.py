@@ -232,3 +232,53 @@ class TreeEntry:
                    for c in self.object_hash)
         ):
             raise ValueError("Invalid object hash")
+
+
+def serialize_tree(entries: list[TreeEntry]) -> bytes:
+    """
+    Convert a list of TreeEntry objects into Git-compatible
+    binary tree data.
+    """
+
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError("Entries must be a list or tuple")
+
+    # Validate every entry
+    for entry in entries:
+        if not isinstance(entry, TreeEntry):
+            raise TypeError("All entries must be TreeEntry objects")
+
+    # Git sorts entries by their names.
+    # Directories are treated as if their names end with '/'.
+    sorted_entries = sorted(
+        entries,
+        key=lambda entry: (
+            entry.name.encode("utf-8")
+            + (b"/" if entry.mode == "40000" else b"")
+        )
+    )
+
+    serialized_data = b""
+
+    for entry in sorted_entries:
+
+        # Convert mode and filename into bytes
+        mode = entry.mode.encode("ascii")
+        name = entry.name.encode("utf-8")
+
+        # Convert 40-character hexadecimal hash into 20 bytes
+        object_hash = bytes.fromhex(entry.object_hash)
+
+        # Construct the complete tree entry
+        serialized_entry = (
+            mode
+            + b" "
+            + name
+            + b"\0"
+            + object_hash
+        )
+
+        # Append the entry to the complete tree data
+        serialized_data += serialized_entry
+
+    return serialized_data
