@@ -5,6 +5,7 @@ from mini_git.objects import sha1_hash
 from mini_git.objects import git_object_hash
 from mini_git.objects import store_blob, read_blob
 from mini_git.objects import store_file
+from mini_git.objects import TreeEntry
 
 
 def test_sha1_known_value():
@@ -208,3 +209,69 @@ def test_store_missing_file():
 
     with pytest.raises(FileNotFoundError):
         store_file("nonexistent_file.txt")
+
+
+
+def test_create_valid_tree_entry():
+
+    entry = TreeEntry(
+        mode="100644",
+        name="main.py",
+        object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    assert entry.mode == "100644"
+    assert entry.name == "main.py"
+    assert entry.object_hash == "86bbd86772f7c496c400c5bef7009f057f17f235"
+
+
+def test_create_directory_tree_entry():
+
+    entry = TreeEntry(
+        mode="40000",
+        name="src",
+        object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    assert entry.mode == "40000"
+    assert entry.name == "src"
+
+
+def test_invalid_tree_entry_mode():
+
+    with pytest.raises(ValueError):
+        TreeEntry(
+            mode="999999",
+            name="main.py",
+            object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+        )
+
+
+def test_invalid_tree_entry_name():
+
+    with pytest.raises(ValueError):
+        TreeEntry(
+            mode="100644",
+            name="",
+            object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+        )
+
+
+def test_invalid_tree_entry_hash():
+
+    with pytest.raises(ValueError):
+        TreeEntry(
+            mode="100644",
+            name="main.py",
+            object_hash="invalid_hash"
+        )
+
+
+def test_tree_entry_rejects_directory_path():
+
+    with pytest.raises(ValueError):
+        TreeEntry(
+            mode="100644",
+            name="src/main.py",
+            object_hash="86bbd86772f7c496c400c5bef7009f057f17f235"
+        )
