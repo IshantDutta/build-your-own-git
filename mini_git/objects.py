@@ -3,6 +3,7 @@ import hashlib
 import os
 import zlib
 
+from pathlib import Path
 from dataclasses import dataclass
 
 def sha1_hash(data: bytes) -> str:
@@ -282,3 +283,98 @@ def serialize_tree(entries: list[TreeEntry]) -> bytes:
         serialized_data += serialized_entry
 
     return serialized_data
+
+
+
+def store_tree(entries: list[TreeEntry]) -> str:
+    """
+    Serialize, hash, compress and store a Git tree object.
+
+    Returns the SHA-1 object hash.
+    """
+
+    # Step 1: Serialize tree entries
+    tree_data = serialize_tree(entries)
+
+    # Step 2: Construct Git object header
+    header = f"tree {len(tree_data)}\0".encode("ascii")
+
+    # Step 3: Combine header and tree data
+    full_object = header + tree_data
+
+    # Step 4: Calculate SHA-1
+    object_hash = hashlib.sha1(full_object).hexdigest()
+
+    # Step 5: Compress the complete object
+    compressed_object = zlib.compress(full_object)
+
+    # Step 6: Determine object storage location
+    object_directory = (
+        Path.cwd()
+        / ".mygit"
+        / "objects"
+        / object_hash[:2]
+    )
+
+    object_path = object_directory / object_hash[2:]
+
+    # Step 7: Create directory if necessary
+    object_directory.mkdir(parents=True, exist_ok=True)
+
+    # Step 8: Store object only if it doesn't already exist
+    if not object_path.exists():
+        object_path.write_bytes(compressed_object)
+
+    return object_hash
+
+
+def read_tree(object_hash: str) -> bytes:
+    """
+    Retrieve and verify a stored Git tree object.
+
+    Returns the original serialized tree data.
+    """
+
+    # Validate object hash
+    if (
+        not isinstance(object_hash, str)
+        or len(object_hash) != 40
+        or any(c not in "0123456789abcdef" for c in object_hash)
+    ):
+        raise ValueError("Invalid object hash")
+
+    # Locate object
+    object_path = (
+        Path.cwd()
+        / ".mygit"
+        / "objects"
+        / object_hash[:2]
+        / object_hash[2:]
+    )
+
+    # Read compressed object
+    compressed_object = object_path.read_bytes()
+
+    # Decompress object
+    full_object = zlib.decompress(compressed_object)
+
+    # Verify SHA-1 integrity
+    calculated_hash = hashlib.sha1(full_object).hexdigest()
+
+    if calculated_hash != object_hash:
+        raise ValueError("Object hash verification failed")
+
+    # Separate header and content
+    header, tree_data = full_object.split(b"\0", 1)
+
+    # Verify object type
+    if not header.startswith(b"tree "):
+        raise ValueError("Object is not a tree")
+
+    # Verify declared content size
+    declared_size = int(header[5:])
+
+    if declared_size != len(tree_data):
+        raise ValueError("Tree object size mismatch")
+
+    return tree_data
