@@ -3,6 +3,7 @@ import hashlib
 import os
 import zlib
 
+from dataclasses import dataclass
 
 def sha1_hash(data: bytes) -> str:
     """
@@ -184,3 +185,50 @@ def store_file(file_path: str) -> str:
     object_hash = store_blob(data)
 
     return object_hash
+
+
+@dataclass
+class TreeEntry:
+    """
+    Represents one entry inside a Git tree object.
+    """
+
+    mode: str
+    name: str
+    object_hash: str
+
+    def __post_init__(self):
+        """
+        Validate the tree entry after initialization.
+        """
+
+        # Supported Git entry modes
+        valid_modes = (
+            "100644",  # Normal file
+            "100755",  # Executable file
+            "40000",   # Directory
+            "120000",  # Symbolic link
+        )
+
+        # Validate the mode
+        if self.mode not in valid_modes:
+            raise ValueError("Invalid tree entry mode")
+
+        # Validate the filename
+        if (
+            not isinstance(self.name, str)
+            or not self.name
+            or self.name in (".", "..")
+            or "/" in self.name
+            or "\0" in self.name
+        ):
+            raise ValueError("Invalid tree entry name")
+
+        # Validate the object hash
+        if (
+            not isinstance(self.object_hash, str)
+            or len(self.object_hash) != 40
+            or any(c not in "0123456789abcdef"
+                   for c in self.object_hash)
+        ):
+            raise ValueError("Invalid object hash")
