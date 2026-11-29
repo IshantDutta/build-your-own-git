@@ -1,5 +1,6 @@
 import os
 import pytest
+import zlib
 
 from mini_git.objects import sha1_hash
 from mini_git.objects import git_object_hash
@@ -382,3 +383,89 @@ def test_tree_directory_sorting():
     # '.' (46) comes before '/' (47)
     assert result.startswith(b"100644 src.txt\0")
 
+
+
+from mini_git.objects import store_tree, read_tree
+
+
+def test_store_and_read_tree(tmp_path, monkeypatch):
+
+    monkeypatch.chdir(tmp_path)
+
+    from mini_git.repository import init_repository
+
+    init_repository()
+
+    entry = TreeEntry(
+        "100644",
+        "main.py",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    tree_hash = store_tree([entry])
+
+    retrieved = read_tree(tree_hash)
+
+    assert retrieved == serialize_tree([entry])
+
+
+def test_store_empty_tree(tmp_path, monkeypatch):
+
+    monkeypatch.chdir(tmp_path)
+
+    from mini_git.repository import init_repository
+
+    init_repository()
+
+    tree_hash = store_tree([])
+
+    assert read_tree(tree_hash) == b""
+
+
+def test_tree_object_is_compressed(tmp_path, monkeypatch):
+
+    monkeypatch.chdir(tmp_path)
+
+    from mini_git.repository import init_repository
+
+    init_repository()
+
+    tree_hash = store_tree([])
+
+    object_path = (
+        tmp_path
+        / ".mygit"
+        / "objects"
+        / tree_hash[:2]
+        / tree_hash[2:]
+    )
+
+    stored_data = object_path.read_bytes()
+
+    assert zlib.decompress(stored_data).startswith(b"tree 0\0")
+
+
+def test_identical_trees_share_object(tmp_path, monkeypatch):
+
+    monkeypatch.chdir(tmp_path)
+
+    from mini_git.repository import init_repository
+
+    init_repository()
+
+    entry = TreeEntry(
+        "100644",
+        "main.py",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    hash1 = store_tree([entry])
+    hash2 = store_tree([entry])
+
+    assert hash1 == hash2
+
+
+def test_invalid_tree_hash():
+
+    with pytest.raises(ValueError):
+        read_tree("invalid_hash")
