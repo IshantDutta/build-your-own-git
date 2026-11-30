@@ -441,3 +441,85 @@ def deserialize_tree(data: bytes) -> list[TreeEntry]:
         position = hash_end
 
     return entries
+
+
+
+def build_tree_from_directory(directory: str | Path) -> str:
+    """
+    Recursively build a Git tree from a directory.
+
+    Files are stored as blobs.
+    Subdirectories are stored as nested trees.
+
+    Returns:
+        The SHA-1 hash of the root tree.
+    """
+
+    # Convert the directory into a Path object
+    directory = Path(directory)
+
+    # Check whether the directory exists
+    if not directory.exists():
+        raise FileNotFoundError("Directory does not exist")
+
+    if not directory.is_dir():
+        raise NotADirectoryError("Path is not a directory")
+
+    # Store all entries belonging to this directory
+    entries = []
+
+    # Visit every item inside the directory
+    for item in directory.iterdir():
+
+        # Never include the repository's own object database
+        if item.name == ".mygit" and directory.resolve() == Path.cwd().resolve():
+            continue
+
+        # Handle symbolic links before checking directories
+        if item.is_symlink():
+
+            # Store the link target as blob content
+            link_target = os.fsencode(os.readlink(item))
+            object_hash = store_blob(link_target)
+
+            entry = TreeEntry(
+                mode="120000",
+                name=item.name,
+                object_hash=object_hash
+            )
+
+        # Handle subdirectories recursively
+        elif item.is_dir():
+
+            # Build the nested tree
+            object_hash = build_tree_from_directory(item)
+
+            entry = TreeEntry(
+                mode="40000",
+                name=item.name,
+                object_hash=object_hash
+            )
+
+        # Handle regular files
+        elif item.is_file():
+
+            # Store the file as a blob
+            object_hash = store_file(str(item))
+
+            entry = TreeEntry(
+                mode="100644",
+                name=item.name,
+                object_hash=object_hash
+            )
+
+        else:
+            # Ignore unsupported filesystem entries
+            continue
+
+        # Add the entry to the current directory tree
+        entries.append(entry)
+
+    # Serialize, hash, compress and store the tree
+    tree_hash = store_tree(entries)
+
+    return tree_hash
