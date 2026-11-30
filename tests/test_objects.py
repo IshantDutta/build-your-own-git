@@ -7,6 +7,7 @@ from mini_git.objects import git_object_hash
 from mini_git.objects import store_blob, read_blob
 from mini_git.objects import store_file
 from mini_git.objects import TreeEntry
+from mini_git.objects import deserialize_tree
 
 
 def test_sha1_known_value():
@@ -469,3 +470,86 @@ def test_invalid_tree_hash():
 
     with pytest.raises(ValueError):
         read_tree("invalid_hash")
+
+
+
+def test_deserialize_empty_tree():
+
+    result = deserialize_tree(b"")
+
+    assert result == []
+
+
+def test_deserialize_single_tree_entry():
+
+    original = TreeEntry(
+        "100644",
+        "main.py",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    serialized = serialize_tree([original])
+
+    result = deserialize_tree(serialized)
+
+    assert len(result) == 1
+    assert result[0].mode == "100644"
+    assert result[0].name == "main.py"
+    assert result[0].object_hash == original.object_hash
+
+
+def test_deserialize_multiple_entries():
+
+    entry1 = TreeEntry(
+        "100644",
+        "main.py",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    entry2 = TreeEntry(
+        "100644",
+        "README.md",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    serialized = serialize_tree([entry1, entry2])
+
+    result = deserialize_tree(serialized)
+
+    assert len(result) == 2
+    assert result[0].name == "README.md"
+    assert result[1].name == "main.py"
+
+
+def test_deserialize_directory_entry():
+
+    directory = TreeEntry(
+        "40000",
+        "src",
+        "86bbd86772f7c496c400c5bef7009f057f17f235"
+    )
+
+    serialized = serialize_tree([directory])
+
+    result = deserialize_tree(serialized)
+
+    assert result[0].mode == "40000"
+    assert result[0].name == "src"
+
+
+def test_deserialize_missing_space():
+
+    with pytest.raises(ValueError):
+        deserialize_tree(b"100644main.py\0")
+
+
+def test_deserialize_missing_null_byte():
+
+    with pytest.raises(ValueError):
+        deserialize_tree(b"100644 main.py")
+
+
+def test_deserialize_incomplete_hash():
+
+    with pytest.raises(ValueError):
+        deserialize_tree(b"100644 main.py\0abc")
