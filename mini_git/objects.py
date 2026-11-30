@@ -378,3 +378,66 @@ def read_tree(object_hash: str) -> bytes:
         raise ValueError("Tree object size mismatch")
 
     return tree_data
+
+
+def deserialize_tree(data: bytes) -> list[TreeEntry]:
+    """
+    Convert binary Git tree data back into TreeEntry objects.
+    """
+
+    if not isinstance(data, bytes):
+        raise TypeError("Tree data must be bytes")
+
+    entries = []
+    position = 0
+
+    while position < len(data):
+
+        # Find the space separating mode and filename
+        space_index = data.find(b" ", position)
+
+        if space_index == -1:
+            raise ValueError("Invalid tree entry: missing space")
+
+        # Find the null byte separating filename and hash
+        null_index = data.find(b"\0", space_index + 1)
+
+        if null_index == -1:
+            raise ValueError("Invalid tree entry: missing null byte")
+
+        # Extract mode and filename
+        mode_bytes = data[position:space_index]
+        name_bytes = data[space_index + 1:null_index]
+
+        # The hash starts immediately after the null byte
+        hash_start = null_index + 1
+        hash_end = hash_start + 20
+
+        # Check whether the complete hash exists
+        if hash_end > len(data):
+            raise ValueError("Invalid tree entry: incomplete hash")
+
+        hash_bytes = data[hash_start:hash_end]
+
+        try:
+            mode = mode_bytes.decode("ascii")
+            name = name_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("Invalid tree entry encoding")
+
+        # Convert binary hash into hexadecimal string
+        object_hash = hash_bytes.hex()
+
+        # Reconstruct the TreeEntry object
+        entry = TreeEntry(
+            mode=mode,
+            name=name,
+            object_hash=object_hash
+        )
+
+        entries.append(entry)
+
+        # Move to the beginning of the next entry
+        position = hash_end
+
+    return entries
