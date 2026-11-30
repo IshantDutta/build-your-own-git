@@ -9,6 +9,14 @@ from mini_git.objects import store_file
 from mini_git.objects import TreeEntry
 from mini_git.objects import deserialize_tree
 
+from mini_git.objects import (
+    build_tree_from_directory,
+    read_tree,
+    deserialize_tree,
+    read_blob
+)
+
+
 
 def test_sha1_known_value():
 
@@ -553,3 +561,93 @@ def test_deserialize_incomplete_hash():
 
     with pytest.raises(ValueError):
         deserialize_tree(b"100644 main.py\0abc")
+
+
+
+def prepare_repository(tmp_path, monkeypatch):
+    """Create an isolated Mini Git repository for testing."""
+
+    monkeypatch.chdir(tmp_path)
+
+    objects_dir = tmp_path / ".mygit" / "objects"
+    objects_dir.mkdir(parents=True)
+
+
+def test_build_nested_directory(tmp_path, monkeypatch):
+
+    prepare_repository(tmp_path, monkeypatch)
+
+    # Create a sample project
+    (tmp_path / "main.py").write_text("print('Hello')")
+
+    src = tmp_path / "src"
+    src.mkdir()
+
+    (src / "calculator.py").write_text("def add(a, b): return a + b")
+
+    # Build the root tree
+    root_hash = build_tree_from_directory(tmp_path)
+
+    root_entries = deserialize_tree(read_tree(root_hash))
+
+    # Find the src directory entry
+    src_entry = next(
+        entry for entry in root_entries
+        if entry.name == "src"
+    )
+
+    assert src_entry.mode == "40000"
+
+    # Read the nested tree
+    src_entries = deserialize_tree(
+        read_tree(src_entry.object_hash)
+    )
+
+    assert len(src_entries) == 1
+    assert src_entries[0].name == "calculator.py"
+
+    # Verify the file blob
+    content = read_blob(src_entries[0].object_hash)
+
+    assert content == b"def add(a, b): return a + b"
+
+
+def test_mygit_directory_is_excluded(tmp_path, monkeypatch):
+
+    prepare_repository(tmp_path, monkeypatch)
+
+    (tmp_path / "main.py").write_text("Hello")
+
+    root_hash = build_tree_from_directory(tmp_path)
+
+    entries = deserialize_tree(read_tree(root_hash))
+
+    names = [entry.name for entry in entries]
+
+    assert "main.py" in names
+    assert ".mygit" not in names
+
+
+def test_empty_nested_directory(tmp_path, monkeypatch):
+
+    prepare_repository(tmp_path, monkeypatch)
+
+    empty_dir = tmp_path / "empty"
+    empty_dir.mkdir()
+
+    root_hash = build_tree_from_directory(tmp_path)
+
+    entries = deserialize_tree(read_tree(root_hash))
+
+    empty_entry = next(
+        entry for entry in entries
+        if entry.name == "empty"
+    )
+
+    assert empty_entry.mode == "40000"
+
+    nested_entries = deserialize_tree(
+        read_tree(empty_entry.object_hash)
+    )
+
+    assert nested_entries == []
