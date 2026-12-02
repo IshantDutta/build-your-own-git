@@ -1,4 +1,4 @@
-
+import configparser
 import os
 
 
@@ -41,3 +41,40 @@ def init_repository():
         config_file.write("\tbare = false\n")
 
     print("Initialized empty Mini Git repository.")
+
+
+def set_config(key, value):
+    config_path = os.path.join(REPO_DIR, "config")
+
+    if not os.path.exists(config_path):
+        raise FileNotFoundError("Not a Git repository.")
+
+    config = configparser.ConfigParser()
+    config.read(config_path)
+
+    section, option = key.split(".", 1)
+
+    if not config.has_section(section):
+        config.add_section(section)
+
+    config.set(section, option, value)
+
+    with open(config_path, "w") as config_file:
+        config.write(config_file)
+
+
+def get_config(key):
+    config_path = os.path.join(REPO_DIR, "config")
+
+    if not os.path.exists(config_path):
+        raise FileNotFoundError("Not a Git repository.")
+
+    config = configparser.ConfigParser()
+    config.read(config_path)
+
+    section, option = key.split(".", 1)
+
+    if config.has_option(section, option):
+        return config.get(section, option)
+
+    return None
