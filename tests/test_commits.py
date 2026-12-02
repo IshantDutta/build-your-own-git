@@ -120,3 +120,51 @@ def test_second_commit_has_correct_parent(tmp_path, monkeypatch):
 
     # Check that the parent is the first commit
     assert f"parent {first_commit}" in commit_content
+
+
+# Test 4: Verify commit metadata and tree object
+def test_commit_metadata_and_tree(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    # Initialize repository
+    init_repository()
+
+    # Create and stage a file
+    Path("hello.txt").write_text("Hello, Git!")
+    add_file("hello.txt")
+
+    # Create commit
+    commit_hash = create_commit(
+        "Testing commit metadata",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Read the commit object
+    commit_content = read_commit_object(commit_hash)
+
+    # Verify commit message
+    assert "Testing commit metadata" in commit_content
+
+    # Verify author and committer
+    assert "author Test User <test@example.com>" in commit_content
+    assert "committer Test User <test@example.com>" in commit_content
+
+    # Extract tree hash from the first line
+    tree_hash = commit_content.splitlines()[0].split(" ")[1]
+
+    # Locate the stored tree object
+    tree_path = (
+        Path(".mygit/objects")
+        / tree_hash[:2]
+        / tree_hash[2:]
+    )
+
+    # Verify that the tree object exists
+    assert tree_path.exists()
+
+    # Verify that it is a valid compressed object
+    tree_data = zlib.decompress(tree_path.read_bytes())
+    header, content = tree_data.split(b"\0", 1)
+
+    assert header.startswith(b"tree ")
