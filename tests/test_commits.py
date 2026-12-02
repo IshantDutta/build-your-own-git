@@ -1,5 +1,5 @@
+
 from pathlib import Path
-import zlib
 
 from mini_git.repository import init_repository
 from mini_git.index import add_file
@@ -26,16 +26,18 @@ def test_create_initial_commit(tmp_path, monkeypatch):
     # Check that a valid commit hash was returned
     assert len(commit_hash) == 40
 
-    # Check that the main branch points to this commit
+    # Check that main points to this commit
     branch_file = Path(".mygit/refs/heads/main")
     assert branch_file.read_text().strip() == commit_hash
 
-    def test_create_second_commit(tmp_path, monkeypatch):
+
+def test_create_second_commit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
+    # Initialize a new repository
     init_repository()
 
-    # Create and stage the first file
+    # Create and stage the first version
     Path("hello.txt").write_text("First version")
     add_file("hello.txt")
 
@@ -57,9 +59,9 @@ def test_create_initial_commit(tmp_path, monkeypatch):
         "test@example.com"
     )
 
-    # Check that both commits have different hashes
+    # Both commits should have different hashes
     assert first_commit != second_commit
 
-    # Check that main points to the second commit
+    # Main should point to the second commit
     branch_file = Path(".mygit/refs/heads/main")
     assert branch_file.read_text().strip() == second_commit
