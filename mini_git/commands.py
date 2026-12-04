@@ -1,5 +1,9 @@
 
-from mini_git.repository import init_repository
+from mini_git.repository import (
+    init_repository,
+    set_config,
+    get_config
+)
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 
@@ -23,6 +27,41 @@ def execute_command(command, arguments=None):
         for filename in arguments:
             add_file(filename)
 
+    # Configure user details
+    elif command == "config":
+
+        if arguments == ["--list"]:
+
+            name = get_config("user.name")
+            email = get_config("user.email")
+
+            print(f"user.name={name}")
+            print(f"user.email={email}")
+
+        elif len(arguments) == 2 and arguments[0] == "--get":
+
+            value = get_config(arguments[1])
+
+            if value is None:
+                print(f"Configuration not found: {arguments[1]}")
+            else:
+                print(value)
+
+        elif len(arguments) == 2:
+
+            try:
+                set_config(arguments[0], arguments[1])
+                print(f"Updated {arguments[0]}")
+
+            except (ValueError, FileNotFoundError) as error:
+                print(f"Error: {error}")
+
+        else:
+            print("Usage:")
+            print('python main.py config user.name "Your Name"')
+            print('python main.py config user.email "you@example.com"')
+            print("python main.py config --list")
+
     # Create a commit
     elif command == "commit":
 
@@ -30,7 +69,6 @@ def execute_command(command, arguments=None):
         author_name = None
         author_email = None
 
-        # Read command-line arguments
         i = 0
 
         while i < len(arguments):
@@ -66,20 +104,20 @@ def execute_command(command, arguments=None):
                 print(f"Error: Unknown commit argument: {arguments[i]}")
                 return
 
-        # Check required arguments
         if not message:
             print("Error: Commit message is required. Use -m.")
             return
 
+        # Use saved configuration if explicit values were not supplied
+        author_name = author_name or get_config("user.name")
+        author_email = author_email or get_config("user.email")
+
         if not author_name or not author_email:
-            print("Error: Author name and email are required.")
-            print(
-                'Usage: python main.py commit -m "message" '
-                '--author "Your Name" --email "you@example.com"'
-            )
+            print("Error: Configure your name and email first.")
+            print('Use: python main.py config user.name "Your Name"')
+            print('Use: python main.py config user.email "you@example.com"')
             return
 
-        # Create the commit
         try:
             create_commit(message, author_name, author_email)
 
