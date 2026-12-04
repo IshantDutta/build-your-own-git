@@ -6,6 +6,7 @@ from mini_git.repository import (
 )
 from mini_git.index import add_file
 from mini_git.commits import create_commit
+from mini_git.history import show_log
 
 
 def execute_command(command, arguments=None):
@@ -124,5 +125,12 @@ def execute_command(command, arguments=None):
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
+            # Display commit history
+    elif command == "log":
+        try:
+            show_log()
+
+        except (ValueError, FileNotFoundError) as error:
+            print(f"Error: {error}")
     else:
         print(f"Unknown command: {command}")
