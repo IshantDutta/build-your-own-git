@@ -7,6 +7,7 @@ from mini_git.repository import (
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.history import show_log
+from mini_git.branches import list_branches, create_branch
 
 
 def execute_command(command, arguments=None):
@@ -132,5 +133,33 @@ def execute_command(command, arguments=None):
 
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
+        # Manage branches
+    elif command == "branch":
+
+        try:
+            # List branches
+            if len(arguments) == 0:
+
+                branches = list_branches()
+
+                if not branches:
+                    print("No branches found.")
+                else:
+                    for branch in branches:
+                        print(branch)
+
+            # Create a branch
+            elif len(arguments) == 1:
+
+                create_branch(arguments[0])
+
+            else:
+                print("Usage:")
+                print("python main.py branch")
+                print("python main.py branch <branch-name>")
+
+        except (ValueError, FileNotFoundError) as error:
+            print(f"Error: {error}")
+
     else:
         print(f"Unknown command: {command}")
