@@ -107,3 +107,33 @@ def create_branch(branch_name):
     print(f"Created branch: {branch_name}")
 
     return current_hash
+
+
+def switch_branch(branch_name):
+    """
+    Switch HEAD to an existing branch.
+
+    This first stage updates HEAD only.
+    Working-directory restoration will be implemented next.
+    """
+    if not REPO_DIR.is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    if not isinstance(branch_name, str) or not re.fullmatch(
+        r"[A-Za-z0-9._-]+", branch_name
+    ):
+        raise ValueError("Invalid branch name")
+
+    branch_path = BRANCHES_DIR / branch_name
+
+    if not branch_path.is_file():
+        raise ValueError(f"Branch '{branch_name}' does not exist")
+
+    head_path = REPO_DIR / "HEAD"
+
+    head_path.write_text(
+        f"ref: refs/heads/{branch_name}\n",
+        encoding="utf-8"
+    )
+
+    print(f"Switched to branch '{branch_name}'")
