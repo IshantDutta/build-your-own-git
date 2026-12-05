@@ -1,0 +1,74 @@
+
+from pathlib import Path
+
+import pytest
+
+from mini_git.repository import init_repository
+from mini_git.index import add_file
+from mini_git.commits import create_commit
+from mini_git.checkout import restore_commit_files
+
+
+def create_test_commit(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    init_repository()
+
+    Path("hello.txt").write_bytes(b"Hello Mini Git")
+
+    Path("docs").mkdir()
+    Path("docs/notes.txt").write_bytes(b"My project notes")
+
+    add_file("hello.txt")
+    add_file("docs/notes.txt")
+
+    return create_commit(
+        "Test commit",
+        "Test User",
+        "test@example.com"
+    )
+
+
+def test_restore_root_file(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    destination = tmp_path / "restored"
+
+    restore_commit_files(commit_hash, destination)
+
+    assert (destination / "hello.txt").read_bytes() == b"Hello Mini Git"
+
+
+def test_restore_nested_file(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    destination = tmp_path / "restored"
+
+    restore_commit_files(commit_hash, destination)
+
+    assert (
+        destination / "docs" / "notes.txt"
+    ).read_bytes() == b"My project notes"
+
+
+def test_restore_creates_directory_structure(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    destination = tmp_path / "restored"
+
+    restore_commit_files(commit_hash, destination)
+
+    assert (destination / "docs").is_dir()
+
+
+def test_restore_refuses_nonempty_destination(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    destination = tmp_path / "restored"
+    destination.mkdir()
+    (destination / "existing.txt").write_text("Do not overwrite")
+
+    with pytest.raises(ValueError, match="must be empty"):
+        restore_commit_files(commit_hash, destination)
+
+    assert (destination / "existing.txt").read_text() == "Do not overwrite"
