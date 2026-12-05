@@ -119,3 +119,26 @@ def show_log():
         print()
         print(f"    {commit['message']}")
         print()
+
+
+
+def get_commit_tree_hash(commit_hash):
+    """
+    Extract the root tree hash from a commit object.
+    """
+
+    commit_content = read_commit(commit_hash)
+
+    for line in commit_content.splitlines():
+        if line.startswith("tree "):
+            tree_hash = line[5:].strip()
+
+            if (
+                len(tree_hash) != 40
+                or any(c not in "0123456789abcdef" for c in tree_hash)
+            ):
+                raise ValueError("Invalid tree hash in commit")
+
+            return tree_hash
+
+    raise ValueError("Commit does not contain a tree reference")
