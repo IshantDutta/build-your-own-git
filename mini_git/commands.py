@@ -8,6 +8,7 @@ from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.history import show_log
 from mini_git.branches import list_branches, create_branch
+from mini_git.branches import list_branches, create_branch, switch_branch
 
 
 def execute_command(command, arguments=None):
@@ -160,6 +161,17 @@ def execute_command(command, arguments=None):
 
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
+
+    
+    elif command == "checkout":
+        try:
+            if len(arguments) != 1:
+                print("Usage: python main.py checkout <branch-name>")
+            else:
+                switch_branch(arguments[0])
+        except (ValueError, FileNotFoundError) as error:
+            print(f"Error: {error}")
+
 
     else:
         print(f"Unknown command: {command}")
