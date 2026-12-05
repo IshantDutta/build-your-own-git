@@ -4,93 +4,66 @@ from pathlib import Path
 from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
-from mini_git.history import get_commit_history
+from mini_git.history import get_commit_files, get_commit_tree_hash
 
 
-# Test 1: Verify commit history order
-def test_commit_history_order(tmp_path, monkeypatch):
+def create_test_commit(tmp_path, monkeypatch):
+    """Create a repository with root and nested files."""
     monkeypatch.chdir(tmp_path)
 
     init_repository()
 
-    # Create first commit
-    Path("hello.txt").write_text("Version 1")
-    add_file("hello.txt")
+    # Create a root-level file
+    Path("hello.txt").write_bytes(b"Hello Mini Git")
 
-    first_commit = create_commit(
-        "First commit",
+    # Create a nested directory and file
+    Path("docs").mkdir()
+    Path("docs/notes.txt").write_bytes(b"My project notes")
+
+    # Stage both files
+    add_file("hello.txt")
+    add_file("docs/notes.txt")
+
+    # Create a commit
+    commit_hash = create_commit(
+        "Test commit",
         "Test User",
         "test@example.com"
     )
 
-    # Create second commit
-    Path("hello.txt").write_text("Version 2")
-    add_file("hello.txt")
-
-    second_commit = create_commit(
-        "Second commit",
-        "Test User",
-        "test@example.com"
-    )
-
-    # Create third commit
-    Path("hello.txt").write_text("Version 3")
-    add_file("hello.txt")
-
-    third_commit = create_commit(
-        "Third commit",
-        "Test User",
-        "test@example.com"
-    )
-
-    # Retrieve history
-    history = get_commit_history()
-
-    # Latest commit should appear first
-    assert history[0]["hash"] == third_commit
-    assert history[1]["hash"] == second_commit
-    assert history[2]["hash"] == first_commit
-
-    # Check the total number of commits
-    assert len(history) == 3
+    return commit_hash
 
 
-# Test 2: Verify parent relationships
-def test_commit_history_parents(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_get_commit_tree_hash(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
 
-    init_repository()
+    tree_hash = get_commit_tree_hash(commit_hash)
 
-    Path("hello.txt").write_text("First version")
-    add_file("hello.txt")
-
-    first_commit = create_commit(
-        "First commit",
-        "Test User",
-        "test@example.com"
-    )
-
-    Path("hello.txt").write_text("Second version")
-    add_file("hello.txt")
-
-    second_commit = create_commit(
-        "Second commit",
-        "Test User",
-        "test@example.com"
-    )
-
-    history = get_commit_history()
-
-    assert history[0]["parent"] == first_commit
-    assert history[1]["parent"] is None
+    assert isinstance(tree_hash, str)
+    assert len(tree_hash) == 40
 
 
-# Test 3: Verify empty repository history
-def test_empty_commit_history(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+def test_get_commit_files_reads_root_file(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
 
-    init_repository()
+    files = get_commit_files(commit_hash)
 
-    history = get_commit_history()
+    assert files["hello.txt"] == b"Hello Mini Git"
 
-    assert history == []
+
+def test_get_commit_files_reads_nested_file(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    files = get_commit_files(commit_hash)
+
+    assert files["docs/notes.txt"] == b"My project notes"
+
+
+def test_get_commit_files_returns_all_files(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    files = get_commit_files(commit_hash)
+
+    assert len(files) == 2
+    assert "hello.txt" in files
+    assert "docs/notes.txt" in files
