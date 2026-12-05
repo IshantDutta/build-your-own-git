@@ -1,6 +1,7 @@
 
 import zlib
 from pathlib import Path
+from mini_git.objects import read_tree, deserialize_tree, read_blob
 
 
 REPO_DIR = Path(".mygit")
@@ -142,3 +143,49 @@ def get_commit_tree_hash(commit_hash):
             return tree_hash
 
     raise ValueError("Commit does not contain a tree reference")
+
+
+def get_commit_files(commit_hash):
+    """
+    Read all files stored in a commit.
+
+    Returns a dictionary containing:
+    relative file path: file content in bytes
+    """
+
+    root_tree_hash = get_commit_tree_hash(commit_hash)
+
+    files = {}
+
+    def read_directory(tree_hash, current_path=""):
+        # Read and deserialize the current tree
+        tree_data = read_tree(tree_hash)
+        entries = deserialize_tree(tree_data)
+
+        for entry in entries:
+            # Construct the relative file path
+            if current_path:
+                file_path = current_path + "/" + entry.name
+            else:
+                file_path = entry.name
+
+            if entry.mode == "40000":
+                # Recursively read nested directories
+                read_directory(entry.object_hash, file_path)
+
+            elif entry.mode in ("100644", "100755"):
+                # Retrieve the original file content
+                files[file_path] = read_blob(entry.object_hash)
+
+            elif entry.mode == "120000":
+                # Symbolic links are not restored yet
+                raise NotImplementedError(
+                    "Symbolic link checkout is not supported yet"
+                )
+
+            else:
+                raise ValueError("Unsupported tree entry mode")
+
+    read_directory(root_tree_hash)
+
+    return files
