@@ -5,6 +5,8 @@ from mini_git.history import get_commit_files
 from mini_git.commits import build_tree_from_index
 from mini_git.history import get_commit_tree_hash
 from mini_git.index import load_index
+from mini_git.index import load_index
+from mini_git.objects import git_object_hash
 
 
 def restore_commit_files(commit_hash, destination):
@@ -76,5 +78,38 @@ def check_staging_area_clean(current_commit_hash):
             "Cannot checkout: you have staged changes. "
             "Commit your changes before switching branches."
         )
+
+    return True
+
+
+def check_unstaged_changes():
+    """
+    Check whether tracked files have been modified or deleted
+    since they were last staged.
+    """
+
+    index = load_index()
+
+    for file_path, details in index.items():
+
+        path = Path(file_path)
+
+        # Check whether a tracked file was deleted
+        if not path.is_file():
+            raise ValueError(
+                f"Cannot checkout: tracked file is missing: {file_path}"
+            )
+
+        # Read the current file contents
+        current_content = path.read_bytes()
+
+        # Calculate its Git blob hash
+        current_hash = git_object_hash(current_content, "blob")
+
+        # Compare with the staged version
+        if current_hash != details["object_hash"]:
+            raise ValueError(
+                f"Cannot checkout: unstaged changes in {file_path}"
+            )
 
     return True
