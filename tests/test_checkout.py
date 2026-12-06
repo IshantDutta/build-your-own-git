@@ -8,6 +8,8 @@ from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.checkout import restore_commit_files
 from mini_git.checkout import check_staging_area_clean
+from mini_git.checkout import check_unstaged_changes
+
 
 
 def create_test_commit(tmp_path, monkeypatch):
@@ -90,3 +92,28 @@ def test_checkout_rejects_staged_changes(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="staged changes"):
         check_staging_area_clean(commit_hash)
+
+
+def test_checkout_allows_clean_working_tree(tmp_path, monkeypatch):
+    create_test_commit(tmp_path, monkeypatch)
+
+    assert check_unstaged_changes() is True
+
+
+def test_checkout_rejects_unstaged_changes(tmp_path, monkeypatch):
+    create_test_commit(tmp_path, monkeypatch)
+
+    # Modify a tracked file without staging it
+    Path("hello.txt").write_bytes(b"Unstaged modification")
+
+    with pytest.raises(ValueError, match="unstaged changes"):
+        check_unstaged_changes()
+
+
+def test_checkout_rejects_deleted_tracked_file(tmp_path, monkeypatch):
+    create_test_commit(tmp_path, monkeypatch)
+
+    Path("hello.txt").unlink()
+
+    with pytest.raises(ValueError, match="tracked file is missing"):
+        check_unstaged_changes()
