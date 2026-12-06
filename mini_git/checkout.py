@@ -2,6 +2,9 @@
 from pathlib import Path, PurePosixPath
 
 from mini_git.history import get_commit_files
+from mini_git.commits import build_tree_from_index
+from mini_git.history import get_commit_tree_hash
+from mini_git.index import load_index
 
 
 def restore_commit_files(commit_hash, destination):
@@ -55,3 +58,23 @@ def restore_commit_files(commit_hash, destination):
         output_path.write_bytes(content)
 
     return len(files)
+
+
+def check_staging_area_clean(current_commit_hash):
+    """
+    Check whether the staging area matches the current commit.
+    """
+
+    current_tree_hash = get_commit_tree_hash(current_commit_hash)
+
+    staged_index = load_index()
+
+    staged_tree_hash = build_tree_from_index(staged_index)
+
+    if staged_tree_hash != current_tree_hash:
+        raise ValueError(
+            "Cannot checkout: you have staged changes. "
+            "Commit your changes before switching branches."
+        )
+
+    return True
