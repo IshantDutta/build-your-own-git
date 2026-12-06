@@ -9,6 +9,7 @@ from mini_git.commits import create_commit
 from mini_git.checkout import restore_commit_files
 from mini_git.checkout import check_staging_area_clean
 from mini_git.checkout import check_unstaged_changes
+from mini_git.checkout import check_untracked_conflicts
 
 
 
@@ -117,3 +118,29 @@ def test_checkout_rejects_deleted_tracked_file(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="tracked file is missing"):
         check_unstaged_changes()
+
+
+def test_checkout_rejects_untracked_file_conflict(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    # Create a separate target commit containing conflict.txt
+    Path("conflict.txt").write_text("Target branch version")
+    add_file("conflict.txt")
+
+    from mini_git.commits import create_commit
+
+    target_commit_hash = create_commit(
+        "Add conflict file",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Remove it from the index to simulate an untracked local file
+    from mini_git.index import load_index, save_index
+
+    index = load_index()
+    del index["conflict.txt"]
+    save_index(index)
+
+    with pytest.raises(ValueError, match="untracked files"):
+        check_untracked_conflicts(target_commit_hash)
