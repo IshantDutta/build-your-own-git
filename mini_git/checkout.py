@@ -5,7 +5,6 @@ from mini_git.history import get_commit_files
 from mini_git.commits import build_tree_from_index
 from mini_git.history import get_commit_tree_hash
 from mini_git.index import load_index
-from mini_git.index import load_index
 from mini_git.objects import git_object_hash
 
 
@@ -111,5 +110,54 @@ def check_unstaged_changes():
             raise ValueError(
                 f"Cannot checkout: unstaged changes in {file_path}"
             )
+
+    return True
+
+
+def check_untracked_conflicts(target_commit_hash):
+    """
+    Detect untracked files that would be overwritten
+    by the target commit.
+    """
+
+    target_files = get_commit_files(target_commit_hash)
+
+    index = load_index()
+    tracked_files = set(index.keys())
+
+    conflicts = []
+
+    for file_path in target_files:
+        target_path = Path(file_path)
+
+        # Check whether the target file already exists locally
+        if (
+            (target_path.exists() or target_path.is_symlink())
+            and file_path not in tracked_files
+        ):
+            conflicts.append(file_path)
+            continue
+
+        # Check whether an untracked file blocks a target directory
+        parent = target_path.parent
+
+        while parent != Path("."):
+            parent_name = parent.as_posix()
+
+            if (
+                (parent.exists() or parent.is_symlink())
+                and not parent.is_dir()
+                and parent_name not in tracked_files
+            ):
+                conflicts.append(parent_name)
+                break
+
+            parent = parent.parent
+
+    if conflicts:
+        raise ValueError(
+            "Cannot checkout: untracked files would be overwritten: "
+            + ", ".join(sorted(set(conflicts)))
+        )
 
     return True
