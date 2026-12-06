@@ -7,6 +7,7 @@ from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.checkout import restore_commit_files
+from mini_git.checkout import check_staging_area_clean
 
 
 def create_test_commit(tmp_path, monkeypatch):
@@ -72,3 +73,20 @@ def test_restore_refuses_nonempty_destination(tmp_path, monkeypatch):
         restore_commit_files(commit_hash, destination)
 
     assert (destination / "existing.txt").read_text() == "Do not overwrite"
+
+
+def test_checkout_allows_clean_staging_area(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    assert check_staging_area_clean(commit_hash) is True
+
+
+def test_checkout_rejects_staged_changes(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    # Modify and stage the existing file
+    Path("hello.txt").write_bytes(b"Changed content")
+    add_file("hello.txt")
+
+    with pytest.raises(ValueError, match="staged changes"):
+        check_staging_area_clean(commit_hash)
