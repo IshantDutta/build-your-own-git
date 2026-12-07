@@ -6,6 +6,7 @@ from mini_git.commits import build_tree_from_index
 from mini_git.history import get_commit_tree_hash
 from mini_git.index import load_index
 from mini_git.objects import git_object_hash
+from mini_git.index import load_index, save_index
 
 
 def restore_commit_files(commit_hash, destination):
@@ -161,3 +162,70 @@ def check_untracked_conflicts(target_commit_hash):
         )
 
     return True
+
+
+def restore_working_directory(target_commit_hash):
+    """
+    Restore files from a commit into the current working directory.
+
+    Only files tracked by the current index or target commit
+    are modified. Unrelated files and .mygit are preserved.
+    """
+
+    # Get files from the target commit
+    target_files = get_commit_files(target_commit_hash)
+
+    # Read the current staging index
+    current_index = load_index()
+
+    current_files = set(current_index.keys())
+    target_paths = set(target_files.keys())
+
+    # Validate all target paths before modifying anything
+    for file_path in target_paths:
+        relative_path = PurePosixPath(file_path)
+
+        if (
+            relative_path.is_absolute()
+            or not relative_path.parts
+            or any(
+                part in ("", ".", "..") or "\\" in part
+                for part in relative_path.parts
+            )
+            or relative_path.parts[0].casefold() == ".mygit"
+        ):
+            raise ValueError("Invalid file path in commit")
+
+    # Remove files tracked in the current branch
+    # but absent from the target commit
+    for file_path in current_files - target_paths:
+        path = Path(file_path)
+
+        if path.is_file() or path.is_symlink():
+            path.unlink()
+
+    # Restore target files
+    new_index = {}
+
+    for file_path, content in target_files.items():
+        path = Path(file_path)
+
+        # Create parent directories if necessary
+        path.parent.mkdir(parents=True, exist_ok=True)
+
+        # Write the committed file content
+        path.write_bytes(content)
+
+        # Calculate its Git blob hash
+        object_hash = git_object_hash(content, "blob")
+
+        # Rebuild the staging index
+        new_index[file_path] = {
+            "mode": "100644",
+            "object_hash": object_hash
+        }
+
+    # Save the updated staging index
+    save_index(new_index)
+
+    return len(target_files)
