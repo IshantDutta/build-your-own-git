@@ -1,11 +1,13 @@
+
 from pathlib import Path
+import re
+
 from mini_git.checkout import (
     check_staging_area_clean,
     check_unstaged_changes,
-    check_untracked_conflicts
+    check_untracked_conflicts,
+    restore_working_directory
 )
-
-import re
 
 
 REPO_DIR = Path(".mygit")
@@ -116,58 +118,33 @@ def create_branch(branch_name):
 
 def switch_branch(branch_name):
     """
-    Switch HEAD to an existing branch.
+    Safely switch to an existing branch.
 
-    This first stage updates HEAD only.
-    Working-directory restoration will be implemented next.
-    """
-    if not REPO_DIR.is_dir():
-        raise FileNotFoundError("Not a Mini Git repository")
-
-    if not isinstance(branch_name, str) or not re.fullmatch(
-        r"[A-Za-z0-9._-]+", branch_name
-    ):
-        raise ValueError("Invalid branch name")
-
-    branch_path = BRANCHES_DIR / branch_name
-
-    if not branch_path.is_file():
-        raise ValueError(f"Branch '{branch_name}' does not exist")
-
-    head_path = REPO_DIR / "HEAD"
-
-    head_path.write_text(
-        f"ref: refs/heads/{branch_name}\n",
-        encoding="utf-8"
-    )
-
-    print(f"Switched to branch '{branch_name}'")
-
-
-def switch_branch(branch_name):
-    """
-    Safely switch HEAD to an existing branch.
-
-    This stage checks for changes that could be lost.
-    Working-directory restoration comes next.
+    Checks for changes that could be lost,
+    restores the target commit's files,
+    and then updates HEAD.
     """
 
     if not REPO_DIR.is_dir():
         raise FileNotFoundError("Not a Mini Git repository")
 
+    # Validate branch name
     if (
         not isinstance(branch_name, str)
         or not re.fullmatch(r"[A-Za-z0-9._-]+", branch_name)
     ):
         raise ValueError("Invalid branch name")
 
+    # Check whether the target branch exists
     branch_path = BRANCHES_DIR / branch_name
 
     if not branch_path.is_file():
         raise ValueError(f"Branch '{branch_name}' does not exist")
 
+    # Find the currently active branch
     current_branch = get_current_branch()
 
+    # Avoid switching to the same branch
     if branch_name == current_branch:
         print(f"Already on branch '{branch_name}'")
         return
@@ -195,12 +172,19 @@ def switch_branch(branch_name):
         ):
             raise ValueError("Invalid branch commit hash")
 
-    # Safety checks before switching
+    # Check for staged changes
     check_staging_area_clean(current_commit)
+
+    # Check for unstaged changes
     check_unstaged_changes()
+
+    # Check for untracked-file conflicts
     check_untracked_conflicts(target_commit)
 
-    # Update HEAD only after all checks pass
+    # Restore files from the target branch's commit
+    restore_working_directory(target_commit)
+
+    # Update HEAD after restoration
     head_path = REPO_DIR / "HEAD"
 
     head_path.write_text(
