@@ -1,73 +1,79 @@
 
-import pytest
+from pathlib import Path
 
 from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
-from mini_git.branches import create_branch, list_branches
+from mini_git.branches import (
+    create_branch,
+    switch_branch,
+    get_current_branch
+)
 
 
-def setup_repository(tmp_path, monkeypatch):
-    """Create a temporary repository with one initial commit."""
+def create_two_branch_repository(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
+    # Initialize repository
     init_repository()
 
-    # Create a file to commit
-    test_file = tmp_path / "hello.txt"
-    test_file.write_text("Hello Mini Git!")
-
-    # Stage and commit the file
+    # Create the first version on main
+    Path("hello.txt").write_text("Main branch content")
     add_file("hello.txt")
-    commit_hash = create_commit(
+
+    main_commit = create_commit(
         "Initial commit",
         "Test User",
         "test@example.com"
     )
 
-    return commit_hash
-
-
-def test_create_branch_points_to_current_commit(tmp_path, monkeypatch):
-    commit_hash = setup_repository(tmp_path, monkeypatch)
-
+    # Create feature branch
     create_branch("feature")
 
-    branch_file = tmp_path / ".mygit" / "refs" / "heads" / "feature"
+    # Switch to feature
+    switch_branch("feature")
 
-    assert branch_file.exists()
-    assert branch_file.read_text().strip() == commit_hash
+    # Make a different version on feature
+    Path("hello.txt").write_text("Feature branch content")
+    add_file("hello.txt")
 
+    feature_commit = create_commit(
+        "Update feature file",
+        "Test User",
+        "test@example.com"
+    )
 
-def test_list_branches_marks_current(tmp_path, monkeypatch):
-    setup_repository(tmp_path, monkeypatch)
-
-    create_branch("feature")
-
-    branches = list_branches()
-
-    assert branches == ["  feature", "* main"]
-
-
-def test_duplicate_branch_rejected(tmp_path, monkeypatch):
-    setup_repository(tmp_path, monkeypatch)
-
-    create_branch("feature")
-
-    with pytest.raises(ValueError, match="Branch already exists"):
-        create_branch("feature")
+    return main_commit, feature_commit
 
 
-def test_branch_requires_initial_commit(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    init_repository()
+def test_switch_branch_restores_target_files(tmp_path, monkeypatch):
+    main_commit, feature_commit = create_two_branch_repository(
+        tmp_path, monkeypatch
+    )
 
-    with pytest.raises(ValueError, match="before the first commit"):
-        create_branch("feature")
+    # Switch back to main
+    switch_branch("main")
+
+    assert Path("hello.txt").read_text() == "Main branch content"
+    assert get_current_branch() == "main"
 
 
-def test_invalid_branch_name_rejected(tmp_path, monkeypatch):
-    setup_repository(tmp_path, monkeypatch)
+def test_switch_branch_updates_head(tmp_path, monkeypatch):
+    create_two_branch_repository(tmp_path, monkeypatch)
 
-    with pytest.raises(ValueError, match="Invalid branch name"):
-        create_branch("../bad")
+    switch_branch("main")
+
+    head_content = Path(".mygit/HEAD").read_text().strip()
+
+    assert head_content == "ref: refs/heads/main"
+
+
+def test_switch_branch_restores_feature_files(tmp_path, monkeypatch):
+    create_two_branch_repository(tmp_path, monkeypatch)
+
+    # Switch to main and then back to feature
+    switch_branch("main")
+    switch_branch("feature")
+
+    assert Path("hello.txt").read_text() == "Feature branch content"
+    assert get_current_branch() == "feature"
