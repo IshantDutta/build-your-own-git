@@ -10,6 +10,8 @@ from mini_git.checkout import restore_commit_files
 from mini_git.checkout import check_staging_area_clean
 from mini_git.checkout import check_unstaged_changes
 from mini_git.checkout import check_untracked_conflicts
+from mini_git.checkout import restore_working_directory
+from mini_git.index import load_index
 
 
 
@@ -144,3 +146,63 @@ def test_checkout_rejects_untracked_file_conflict(tmp_path, monkeypatch):
 
     with pytest.raises(ValueError, match="untracked files"):
         check_untracked_conflicts(target_commit_hash)
+
+def test_restore_working_directory_updates_file(tmp_path, monkeypatch):
+    initial_commit = create_test_commit(tmp_path, monkeypatch)
+
+    # Create a second version of the file
+    Path("hello.txt").write_bytes(b"Updated content")
+    add_file("hello.txt")
+
+    target_commit = create_commit(
+        "Update hello.txt",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Return the working directory to the initial commit
+    restore_working_directory(initial_commit)
+
+    # Restore the second commit
+    restore_working_directory(target_commit)
+
+    assert Path("hello.txt").read_bytes() == b"Updated content"
+
+
+def test_restore_working_directory_adds_new_file(tmp_path, monkeypatch):
+    initial_commit = create_test_commit(tmp_path, monkeypatch)
+
+    Path("new.txt").write_bytes(b"New file")
+    add_file("new.txt")
+
+    target_commit = create_commit(
+        "Add new file",
+        "Test User",
+        "test@example.com"
+    )
+
+    restore_working_directory(initial_commit)
+    restore_working_directory(target_commit)
+
+    assert Path("new.txt").read_bytes() == b"New file"
+
+
+def test_restore_working_directory_updates_index(tmp_path, monkeypatch):
+    initial_commit = create_test_commit(tmp_path, monkeypatch)
+
+    Path("hello.txt").write_bytes(b"Updated content")
+    add_file("hello.txt")
+
+    target_commit = create_commit(
+        "Update file",
+        "Test User",
+        "test@example.com"
+    )
+
+    restore_working_directory(initial_commit)
+    restore_working_directory(target_commit)
+
+    index = load_index()
+
+    assert "hello.txt" in index
+    assert index["hello.txt"]["object_hash"]
