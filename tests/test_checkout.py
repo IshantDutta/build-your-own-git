@@ -206,3 +206,37 @@ def test_restore_working_directory_updates_index(tmp_path, monkeypatch):
 
     assert "hello.txt" in index
     assert index["hello.txt"]["object_hash"]
+
+def test_restore_working_directory_deletes_removed_file(tmp_path, monkeypatch):
+    initial_commit = create_test_commit(tmp_path, monkeypatch)
+
+    # Delete a tracked file and create a new commit
+    Path("hello.txt").unlink()
+
+    from mini_git.index import load_index, save_index
+
+    index = load_index()
+    del index["hello.txt"]
+    save_index(index)
+
+    target_commit = create_commit(
+        "Delete hello.txt",
+        "Test User",
+        "test@example.com"
+    )
+
+    restore_working_directory(initial_commit)
+    restore_working_directory(target_commit)
+
+    assert not Path("hello.txt").exists()
+
+
+def test_restore_working_directory_preserves_untracked_file(tmp_path, monkeypatch):
+    initial_commit = create_test_commit(tmp_path, monkeypatch)
+
+    # Create an unrelated untracked file
+    Path("personal.txt").write_text("My personal notes")
+
+    restore_working_directory(initial_commit)
+
+    assert Path("personal.txt").read_text() == "My personal notes"
