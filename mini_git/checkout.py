@@ -4,59 +4,94 @@ from pathlib import Path, PurePosixPath
 from mini_git.history import get_commit_files
 from mini_git.commits import build_tree_from_index
 from mini_git.history import get_commit_tree_hash
-from mini_git.index import load_index
-from mini_git.objects import git_object_hash
 from mini_git.index import load_index, save_index
+from mini_git.objects import git_object_hash
+
+
+def validate_working_tree_path(file_path):
+    """
+    Validate a repository-relative file path.
+
+    Reject unsafe paths, .mygit access, symbolic links,
+    and paths blocked by non-directory components.
+    """
+
+    if not isinstance(file_path, str) or not file_path:
+        raise ValueError("Invalid file path")
+
+    relative_path = PurePosixPath(file_path)
+
+    if (
+        relative_path.is_absolute()
+        or not relative_path.parts
+        or "\\" in file_path
+        or ":" in file_path
+        or "//" in file_path
+        or file_path.startswith("/")
+        or file_path.endswith("/")
+        or any(
+            part in ("", ".", "..")
+            for part in relative_path.parts
+        )
+        or relative_path.parts[0].casefold() == ".mygit"
+    ):
+        raise ValueError("Invalid file path")
+
+    current_path = Path(".")
+
+    for index, part in enumerate(relative_path.parts):
+        current_path = current_path / part
+
+        if current_path.is_symlink():
+            raise ValueError(
+                f"Cannot access symbolic link: {current_path}"
+            )
+
+        if index < len(relative_path.parts) - 1:
+            if current_path.exists() and not current_path.is_dir():
+                raise ValueError(
+                    f"Path component is not a directory: {current_path}"
+                )
+
+    return Path(*relative_path.parts)
 
 
 def restore_commit_files(commit_hash, destination):
     """
-    Restore all files from a commit into an empty destination directory.
-
-    The destination must be empty to prevent accidental overwrites.
+    Restore all files from a commit into an empty destination.
     """
 
     destination = Path(destination)
 
-    # Create the destination if it does not exist
     destination.mkdir(parents=True, exist_ok=True)
 
-    # Refuse to overwrite existing files
     if any(destination.iterdir()):
-        raise ValueError(
-            "Destination directory must be empty"
-        )
+        raise ValueError("Destination directory must be empty")
 
-    # Retrieve all committed files
     files = get_commit_files(commit_hash)
 
-    # Restore each file
     for file_path, content in files.items():
 
-        # Interpret the stored path as a POSIX path
         relative_path = PurePosixPath(file_path)
 
-        # Prevent unsafe paths
         if (
             relative_path.is_absolute()
             or not relative_path.parts
+            or "\\" in file_path
             or any(
-                part in ("", ".", "..") or "\\" in part
+                part in ("", ".", "..")
                 for part in relative_path.parts
             )
         ):
             raise ValueError("Invalid file path in commit")
 
-        # Build the destination path
         output_path = destination.joinpath(*relative_path.parts)
 
-        # Create parent directories
         output_path.parent.mkdir(
             parents=True,
             exist_ok=True
         )
 
-        # Write the original file contents
         output_path.write_bytes(content)
 
     return len(files)
@@ -92,21 +127,17 @@ def check_unstaged_changes():
 
     for file_path, details in index.items():
 
-        path = Path(file_path)
+        path = validate_working_tree_path(file_path)
 
-        # Check whether a tracked file was deleted
         if not path.is_file():
             raise ValueError(
                 f"Cannot checkout: tracked file is missing: {file_path}"
             )
 
-        # Read the current file contents
         current_content = path.read_bytes()
 
-        # Calculate its Git blob hash
         current_hash = git_object_hash(current_content, "blob")
 
-        # Compare with the staged version
         if current_hash != details["object_hash"]:
             raise ValueError(
                 f"Cannot checkout: unstaged changes in {file_path}"
@@ -129,9 +160,9 @@ def check_untracked_conflicts(target_commit_hash):
     conflicts = []
 
     for file_path in target_files:
-        target_path = Path(file_path)
 
-        # Check whether the target file already exists locally
+        target_path = validate_working_tree_path(file_path)
+
         if (
             (target_path.exists() or target_path.is_symlink())
             and file_path not in tracked_files
@@ -139,7 +170,6 @@ def check_untracked_conflicts(target_commit_hash):
             conflicts.append(file_path)
             continue
 
-        # Check whether an untracked file blocks a target directory
         parent = target_path.parent
 
         while parent != Path("."):
@@ -164,7 +194,6 @@ def check_untracked_conflicts(target_commit_hash):
     return True
 
 
-
 def restore_working_directory(target_commit_hash):
     """
     Restore files from a commit into the current working directory.
@@ -173,10 +202,8 @@ def restore_working_directory(target_commit_hash):
     and staging index.
     """
 
-    # Get files from the target commit
     target_files = get_commit_files(target_commit_hash)
 
-    # Read the current staging index
     current_index = load_index()
 
     current_files = set(current_index.keys())
@@ -184,31 +211,19 @@ def restore_working_directory(target_commit_hash):
 
     affected_files = current_files | target_paths
 
-    # Validate all target paths before modifying anything
+    # Validate every target and current index path first
     for file_path in target_paths:
-        relative_path = PurePosixPath(file_path)
+        validate_working_tree_path(file_path)
 
-        if (
-            relative_path.is_absolute()
-            or not relative_path.parts
-            or any(
-                part in ("", ".", "..") or "\\" in part
-                for part in relative_path.parts
-            )
-            or relative_path.parts[0].casefold() == ".mygit"
-        ):
-            raise ValueError("Invalid file path in commit")
+    for file_path in current_files:
+        validate_working_tree_path(file_path)
 
     # Save the original contents of affected files
     original_files = {}
 
     for file_path in affected_files:
-        path = Path(file_path)
 
-        if path.is_symlink():
-            raise ValueError(
-                f"Cannot restore through symbolic link: {file_path}"
-            )
+        path = validate_working_tree_path(file_path)
 
         if path.exists():
             if not path.is_file():
@@ -217,34 +232,35 @@ def restore_working_directory(target_commit_hash):
                 )
 
             original_files[file_path] = path.read_bytes()
+
         else:
             original_files[file_path] = None
 
     try:
-        # Remove files tracked in the current index
-        # but absent from the target commit
+        # Remove tracked files absent from the target commit
         for file_path in current_files - target_paths:
-            path = Path(file_path)
+
+            path = validate_working_tree_path(file_path)
 
             if path.is_file():
                 path.unlink()
 
-        # Restore target files
+        # Restore files from the target commit
         new_index = {}
 
         for file_path, content in target_files.items():
-            path = Path(file_path)
 
-            # Create parent directories if necessary
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path = validate_working_tree_path(file_path)
 
-            # Write committed file contents
+            path.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
             path.write_bytes(content)
 
-            # Calculate the Git blob hash
             object_hash = git_object_hash(content, "blob")
 
-            # Rebuild the staging index
             new_index[file_path] = {
                 "mode": "100644",
                 "object_hash": object_hash
@@ -254,22 +270,36 @@ def restore_working_directory(target_commit_hash):
         save_index(new_index)
 
     except Exception:
-        # Attempt to restore the original working directory
-        for file_path, original_content in original_files.items():
-            path = Path(file_path)
+        # Attempt to restore original working-directory contents
+        try:
+            for file_path, original_content in original_files.items():
 
-            if path.exists() or path.is_symlink():
-                if path.is_file() or path.is_symlink():
-                    path.unlink()
+                path = validate_working_tree_path(file_path)
 
-            if original_content is not None:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_bytes(original_content)
+                if path.exists():
+                    if path.is_file():
+                        path.unlink()
+                    else:
+                        raise ValueError(
+                            f"Cannot roll back directory: {file_path}"
+                        )
 
-        # Restore the original staging index
-        save_index(current_index)
+                if original_content is not None:
+                    path.parent.mkdir(
+                        parents=True,
+                        exist_ok=True
+                    )
 
-        # Report the original error
+                    path.write_bytes(original_content)
+
+            # Restore the original staging index
+            save_index(current_index)
+
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "Restoration failed and rollback was incomplete"
+            ) from rollback_error
+
         raise
 
     return len(target_files)

@@ -282,3 +282,43 @@ def test_restore_working_directory_rolls_back_on_failure(
 
     # Verify the original index was recovered
     assert load_index() == original_index
+
+
+def test_validate_path_rejects_parent_traversal():
+    from mini_git.checkout import validate_working_tree_path
+
+    with pytest.raises(ValueError, match="Invalid file path"):
+        validate_working_tree_path("../outside.txt")
+
+
+def test_validate_path_rejects_mygit_directory():
+    from mini_git.checkout import validate_working_tree_path
+
+    with pytest.raises(ValueError, match="Invalid file path"):
+        validate_working_tree_path(".mygit/config")
+
+
+def test_validate_path_rejects_backslash():
+    from mini_git.checkout import validate_working_tree_path
+
+    with pytest.raises(ValueError, match="Invalid file path"):
+        validate_working_tree_path("docs\\outside.txt")
+
+
+def test_validate_path_rejects_symlink_parent(tmp_path, monkeypatch):
+    from mini_git.checkout import validate_working_tree_path
+
+    monkeypatch.chdir(tmp_path)
+
+    outside = tmp_path / "outside"
+    outside.mkdir()
+
+    link = tmp_path / "linked"
+
+    try:
+        link.symlink_to(outside, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("Symbolic links are not supported")
+
+    with pytest.raises(ValueError, match="symbolic link"):
+        validate_working_tree_path("linked/secret.txt")
