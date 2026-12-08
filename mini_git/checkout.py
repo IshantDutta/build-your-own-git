@@ -164,12 +164,13 @@ def check_untracked_conflicts(target_commit_hash):
     return True
 
 
+
 def restore_working_directory(target_commit_hash):
     """
     Restore files from a commit into the current working directory.
 
-    Only files tracked by the current index or target commit
-    are modified. Unrelated files and .mygit are preserved.
+    If restoration fails, attempt to restore the original files
+    and staging index.
     """
 
     # Get files from the target commit
@@ -180,6 +181,8 @@ def restore_working_directory(target_commit_hash):
 
     current_files = set(current_index.keys())
     target_paths = set(target_files.keys())
+
+    affected_files = current_files | target_paths
 
     # Validate all target paths before modifying anything
     for file_path in target_paths:
@@ -196,36 +199,77 @@ def restore_working_directory(target_commit_hash):
         ):
             raise ValueError("Invalid file path in commit")
 
-    # Remove files tracked in the current branch
-    # but absent from the target commit
-    for file_path in current_files - target_paths:
+    # Save the original contents of affected files
+    original_files = {}
+
+    for file_path in affected_files:
         path = Path(file_path)
 
-        if path.is_file() or path.is_symlink():
-            path.unlink()
+        if path.is_symlink():
+            raise ValueError(
+                f"Cannot restore through symbolic link: {file_path}"
+            )
 
-    # Restore target files
-    new_index = {}
+        if path.exists():
+            if not path.is_file():
+                raise ValueError(
+                    f"Cannot restore over a directory: {file_path}"
+                )
 
-    for file_path, content in target_files.items():
-        path = Path(file_path)
+            original_files[file_path] = path.read_bytes()
+        else:
+            original_files[file_path] = None
 
-        # Create parent directories if necessary
-        path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        # Remove files tracked in the current index
+        # but absent from the target commit
+        for file_path in current_files - target_paths:
+            path = Path(file_path)
 
-        # Write the committed file content
-        path.write_bytes(content)
+            if path.is_file():
+                path.unlink()
 
-        # Calculate its Git blob hash
-        object_hash = git_object_hash(content, "blob")
+        # Restore target files
+        new_index = {}
 
-        # Rebuild the staging index
-        new_index[file_path] = {
-            "mode": "100644",
-            "object_hash": object_hash
-        }
+        for file_path, content in target_files.items():
+            path = Path(file_path)
 
-    # Save the updated staging index
-    save_index(new_index)
+            # Create parent directories if necessary
+            path.parent.mkdir(parents=True, exist_ok=True)
+
+            # Write committed file contents
+            path.write_bytes(content)
+
+            # Calculate the Git blob hash
+            object_hash = git_object_hash(content, "blob")
+
+            # Rebuild the staging index
+            new_index[file_path] = {
+                "mode": "100644",
+                "object_hash": object_hash
+            }
+
+        # Save the updated staging index
+        save_index(new_index)
+
+    except Exception:
+        # Attempt to restore the original working directory
+        for file_path, original_content in original_files.items():
+            path = Path(file_path)
+
+            if path.exists() or path.is_symlink():
+                if path.is_file() or path.is_symlink():
+                    path.unlink()
+
+            if original_content is not None:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(original_content)
+
+        # Restore the original staging index
+        save_index(current_index)
+
+        # Report the original error
+        raise
 
     return len(target_files)
