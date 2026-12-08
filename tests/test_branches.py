@@ -160,3 +160,28 @@ def test_failed_branch_switch_does_not_update_head(
 
     assert get_current_branch() == "feature"
     assert Path("hello.txt").read_text() == "Feature branch content"
+
+
+def test_head_update_failure_rolls_back_branch_switch(
+    tmp_path, monkeypatch
+):
+    create_two_branch_repository(tmp_path, monkeypatch)
+
+    original_replace = Path.replace
+
+    def fail_head_replace(path, target):
+        if path.name == "HEAD.tmp" and Path(target).name == "HEAD":
+            raise OSError("Simulated HEAD update failure")
+
+        return original_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_head_replace)
+
+    with pytest.raises(OSError, match="Simulated HEAD update failure"):
+        switch_branch("main")
+
+    # HEAD must still point to feature
+    assert get_current_branch() == "feature"
+
+    # Original working-directory content must be restored
+    assert Path("hello.txt").read_text() == "Feature branch content"

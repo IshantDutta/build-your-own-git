@@ -116,13 +116,13 @@ def create_branch(branch_name):
     return current_hash
 
 
+
 def switch_branch(branch_name):
     """
-    Safely switch to an existing branch.
+    Safely switch branches.
 
-    Checks for changes that could be lost,
-    restores the target commit's files,
-    and then updates HEAD.
+    Restore the target commit first, then update HEAD atomically.
+    If updating HEAD fails, restore the previous working directory.
     """
 
     if not REPO_DIR.is_dir():
@@ -141,15 +141,13 @@ def switch_branch(branch_name):
     if not branch_path.is_file():
         raise ValueError(f"Branch '{branch_name}' does not exist")
 
-    # Find the currently active branch
     current_branch = get_current_branch()
 
-    # Avoid switching to the same branch
     if branch_name == current_branch:
         print(f"Already on branch '{branch_name}'")
         return
 
-    # Read the current branch commit
+    # Read current and target commit hashes
     current_reference = BRANCHES_DIR / current_branch
 
     if not current_reference.is_file():
@@ -159,7 +157,6 @@ def switch_branch(branch_name):
         encoding="ascii"
     ).strip()
 
-    # Read the target branch commit
     target_commit = branch_path.read_text(
         encoding="ascii"
     ).strip()
@@ -172,24 +169,52 @@ def switch_branch(branch_name):
         ):
             raise ValueError("Invalid branch commit hash")
 
-    # Check for staged changes
+    # Perform safety checks
     check_staging_area_clean(current_commit)
-
-    # Check for unstaged changes
     check_unstaged_changes()
-
-    # Check for untracked-file conflicts
     check_untracked_conflicts(target_commit)
 
-    # Restore files from the target branch's commit
-    restore_working_directory(target_commit)
-
-    # Update HEAD after restoration
     head_path = REPO_DIR / "HEAD"
+    temporary_head = REPO_DIR / "HEAD.tmp"
 
-    head_path.write_text(
-        f"ref: refs/heads/{branch_name}\n",
+    old_head_content = head_path.read_text(
         encoding="utf-8"
     )
+
+    # Restore target branch files first
+    restore_working_directory(target_commit)
+
+    try:
+        # Write the new HEAD to a temporary file
+        temporary_head.write_text(
+            f"ref: refs/heads/{branch_name}\n",
+            encoding="utf-8"
+        )
+
+        # Replace HEAD atomically
+        temporary_head.replace(head_path)
+
+    except Exception:
+        # Attempt to restore the previous working directory and index
+        try:
+            restore_working_directory(current_commit)
+
+            # Restore the original HEAD content
+            head_path.write_text(
+                old_head_content,
+                encoding="utf-8"
+            )
+
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "Branch switching failed and rollback was incomplete"
+            ) from rollback_error
+
+        raise
+
+    finally:
+        # Remove temporary HEAD file if it still exists
+        if temporary_head.exists():
+            temporary_head.unlink()
 
     print(f"Switched to branch '{branch_name}'")
