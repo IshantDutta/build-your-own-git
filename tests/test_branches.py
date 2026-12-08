@@ -185,3 +185,38 @@ def test_head_update_failure_rolls_back_branch_switch(
 
     # Original working-directory content must be restored
     assert Path("hello.txt").read_text() == "Feature branch content"
+
+
+def test_branch_switch_reports_rollback_failure(
+    tmp_path, monkeypatch
+):
+    create_two_branch_repository(tmp_path, monkeypatch)
+
+    original_write_bytes = Path.write_bytes
+
+    def fail_target_and_rollback(path, data):
+        if path == Path("hello.txt"):
+            if data == b"Main branch content":
+                # Simulate a partially completed target write
+                original_write_bytes(path, b"PARTIAL")
+                raise OSError("Simulated target write failure")
+
+            if data == b"Feature branch content":
+                raise OSError("Simulated rollback write failure")
+
+        return original_write_bytes(path, data)
+
+    monkeypatch.setattr(
+        Path,
+        "write_bytes",
+        fail_target_and_rollback
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="rollback was incomplete"
+    ):
+        switch_branch("main")
+
+    # HEAD must remain on the original branch
+    assert get_current_branch() == "feature"
