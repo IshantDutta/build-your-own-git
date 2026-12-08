@@ -231,12 +231,54 @@ def test_restore_working_directory_deletes_removed_file(tmp_path, monkeypatch):
     assert not Path("hello.txt").exists()
 
 
-def test_restore_working_directory_preserves_untracked_file(tmp_path, monkeypatch):
+
+def test_restore_working_directory_rolls_back_on_failure(
+    tmp_path, monkeypatch
+):
+    # Create the original commit
     initial_commit = create_test_commit(tmp_path, monkeypatch)
 
-    # Create an unrelated untracked file
-    Path("personal.txt").write_text("My personal notes")
+    # Create a second commit with changed content
+    Path("hello.txt").write_bytes(b"Updated content")
+    add_file("hello.txt")
 
+    target_commit = create_commit(
+        "Update hello.txt",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Restore the original commit first
     restore_working_directory(initial_commit)
 
-    assert Path("personal.txt").read_text() == "My personal notes"
+    original_index = load_index()
+
+    # Save the original write_bytes method
+    original_write_bytes = Path.write_bytes
+    failure_triggered = False
+
+    # Simulate a failure when writing the updated file
+    def fail_once(path, data):
+        nonlocal failure_triggered
+
+        if (
+            path == Path("hello.txt")
+            and data == b"Updated content"
+            and not failure_triggered
+        ):
+            failure_triggered = True
+            raise OSError("Simulated file write failure")
+
+        return original_write_bytes(path, data)
+
+    monkeypatch.setattr(Path, "write_bytes", fail_once)
+
+    # Restoration should fail, but rollback should recover the original
+    with pytest.raises(OSError, match="Simulated file write failure"):
+        restore_working_directory(target_commit)
+
+    # Verify original file contents were recovered
+    assert Path("hello.txt").read_bytes() == b"Hello Mini Git"
+
+    # Verify the original index was recovered
+    assert load_index() == original_index
