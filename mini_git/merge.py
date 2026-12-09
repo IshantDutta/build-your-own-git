@@ -1,4 +1,4 @@
-
+from mini_git.history import get_commit_files
 from collections import deque
 
 from mini_git.history import read_commit
@@ -119,3 +119,77 @@ def find_common_ancestor(commit_a, commit_b):
     )
 
     return best_ancestor
+
+
+def classify_file_change(base_content, branch_content):
+    """
+    Identify how a file changed between the base and a branch.
+    """
+
+    if base_content is None and branch_content is None:
+        return "unchanged"
+
+    if base_content is None:
+        return "added"
+
+    if branch_content is None:
+        return "deleted"
+
+    if base_content != branch_content:
+        return "modified"
+
+    return "unchanged"
+
+
+def compare_commit_snapshots(base_commit, ours_commit, theirs_commit):
+    """
+    Compare three commit snapshots.
+
+    base_commit: Common ancestor
+    ours_commit: Current branch
+    theirs_commit: Branch being merged
+
+    Returns a dictionary containing each file and its changes.
+    """
+
+    # Retrieve files from all three commits
+    base_files = get_commit_files(base_commit)
+    ours_files = get_commit_files(ours_commit)
+    theirs_files = get_commit_files(theirs_commit)
+
+    # Collect every file path appearing in any snapshot
+    all_paths = (
+        set(base_files.keys())
+        | set(ours_files.keys())
+        | set(theirs_files.keys())
+    )
+
+    comparison = {}
+
+    for file_path in sorted(all_paths):
+
+        # Get file contents from each snapshot
+        base_content = base_files.get(file_path)
+        ours_content = ours_files.get(file_path)
+        theirs_content = theirs_files.get(file_path)
+
+        # Classify changes independently
+        ours_change = classify_file_change(
+            base_content,
+            ours_content
+        )
+
+        theirs_change = classify_file_change(
+            base_content,
+            theirs_content
+        )
+
+        comparison[file_path] = {
+            "base": base_content,
+            "ours": ours_content,
+            "theirs": theirs_content,
+            "ours_change": ours_change,
+            "theirs_change": theirs_change
+        }
+
+    return comparison
