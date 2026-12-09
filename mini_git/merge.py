@@ -234,3 +234,47 @@ def merge_file_changes(base_content, ours_content, theirs_content):
         "status": "conflict",
         "content": None
     }
+
+
+def merge_commit_snapshots(base_commit, ours_commit, theirs_commit):
+    """
+    Analyse all files in three commit snapshots.
+
+    Returns:
+        merged_files: Files that can be merged automatically.
+        deleted_files: Files that should be deleted.
+        conflicts: Files requiring manual resolution.
+    """
+
+    comparison = compare_commit_snapshots(
+        base_commit,
+        ours_commit,
+        theirs_commit
+    )
+
+    merged_files = {}
+    deleted_files = []
+    conflicts = []
+
+    for file_path, changes in comparison.items():
+
+        result = merge_file_changes(
+            changes["base"],
+            changes["ours"],
+            changes["theirs"]
+        )
+
+        if result["status"] == "conflict":
+            conflicts.append(file_path)
+
+        elif result["content"] is None:
+            deleted_files.append(file_path)
+
+        else:
+            merged_files[file_path] = result["content"]
+
+    return {
+        "merged_files": merged_files,
+        "deleted_files": sorted(deleted_files),
+        "conflicts": sorted(conflicts)
+    }
