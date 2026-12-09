@@ -193,3 +193,44 @@ def compare_commit_snapshots(base_commit, ours_commit, theirs_commit):
         }
 
     return comparison
+
+
+def merge_file_changes(base_content, ours_content, theirs_content):
+    """
+    Decide how to merge one file using three-way comparison.
+
+    Returns:
+        {
+            "status": "merged" or "conflict",
+            "content": merged bytes or None
+        }
+
+    None represents a deleted file.
+    """
+
+    # Both branches made the same change
+    if ours_content == theirs_content:
+        return {
+            "status": "merged",
+            "content": ours_content
+        }
+
+    # Only the incoming branch changed the file
+    if ours_content == base_content:
+        return {
+            "status": "merged",
+            "content": theirs_content
+        }
+
+    # Only the current branch changed the file
+    if theirs_content == base_content:
+        return {
+            "status": "merged",
+            "content": ours_content
+        }
+
+    # Both branches changed the file differently
+    return {
+        "status": "conflict",
+        "content": None
+    }
