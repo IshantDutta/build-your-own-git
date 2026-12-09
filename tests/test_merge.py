@@ -7,6 +7,7 @@ from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.branches import create_branch, switch_branch
+from mini_git.merge import merge_file_changes
 
 from mini_git.merge import (
     get_commit_parents,
@@ -176,3 +177,95 @@ def test_compare_snapshots_detects_deleted_file(tmp_path, monkeypatch):
 
     assert comparison["hello.txt"]["ours_change"] == "deleted"
     assert comparison["hello.txt"]["theirs_change"] == "unchanged"
+
+
+def test_merge_file_changes():
+    # Only incoming branch changed the file
+    assert merge_file_changes(
+        b"A", b"A", b"B"
+    ) == {
+        "status": "merged",
+        "content": b"B"
+    }
+
+    # Only current branch changed the file
+    assert merge_file_changes(
+        b"A", b"B", b"A"
+    ) == {
+        "status": "merged",
+        "content": b"B"
+    }
+
+    # Both branches made the same change
+    assert merge_file_changes(
+        b"A", b"B", b"B"
+    ) == {
+        "status": "merged",
+        "content": b"B"
+    }
+
+    # Both branches changed the file differently
+    assert merge_file_changes(
+        b"A", b"B", b"C"
+    ) == {
+        "status": "conflict",
+        "content": None
+    }
+
+    # Both branches deleted the file
+    assert merge_file_changes(
+        b"A", None, None
+    ) == {
+        "status": "merged",
+        "content": None
+    }
+
+    # Current branch deleted, incoming branch unchanged
+    assert merge_file_changes(
+        b"A", None, b"A"
+    ) == {
+        "status": "merged",
+        "content": None
+    }
+
+    # Incoming branch deleted, current branch unchanged
+    assert merge_file_changes(
+        b"A", b"A", None
+    ) == {
+        "status": "merged",
+        "content": None
+    }
+
+    # One branch deleted while the other modified
+    assert merge_file_changes(
+        b"A", None, b"B"
+    ) == {
+        "status": "conflict",
+        "content": None
+    }
+
+
+def test_merge_identical_new_files():
+    result = merge_file_changes(
+        None,
+        b"New file",
+        b"New file"
+    )
+
+    assert result == {
+        "status": "merged",
+        "content": b"New file"
+    }
+
+
+def test_merge_different_new_files():
+    result = merge_file_changes(
+        None,
+        b"Version one",
+        b"Version two"
+    )
+
+    assert result == {
+        "status": "conflict",
+        "content": None
+    }
