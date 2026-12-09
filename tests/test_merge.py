@@ -13,6 +13,11 @@ from mini_git.merge import (
     find_common_ancestor
 )
 
+from mini_git.merge import (
+    classify_file_change,
+    compare_commit_snapshots
+)
+
 
 def create_diverged_branches(tmp_path, monkeypatch):
     """Create main and feature branches with separate commits."""
@@ -102,3 +107,72 @@ def test_same_commit_is_its_own_common_ancestor(
 def test_find_common_ancestor_rejects_invalid_hash():
     with pytest.raises(ValueError, match="Invalid commit hash"):
         find_common_ancestor("invalid", "also-invalid")
+
+
+def test_classify_file_change():
+    assert classify_file_change(None, None) == "unchanged"
+    assert classify_file_change(None, b"New file") == "added"
+    assert classify_file_change(b"Old file", None) == "deleted"
+    assert classify_file_change(b"Old", b"New") == "modified"
+    assert classify_file_change(b"Same", b"Same") == "unchanged"
+
+
+def test_compare_commit_snapshots(tmp_path, monkeypatch):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    comparison = compare_commit_snapshots(
+        initial,
+        main,
+        feature
+    )
+
+    # hello.txt was modified on feature
+    assert comparison["hello.txt"]["ours_change"] == "unchanged"
+    assert comparison["hello.txt"]["theirs_change"] == "modified"
+
+    # main.txt was added on main
+    assert comparison["main.txt"]["ours_change"] == "added"
+    assert comparison["main.txt"]["theirs_change"] == "unchanged"
+
+
+def test_compare_snapshots_detects_deleted_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    init_repository()
+
+    Path("hello.txt").write_text("Original content")
+    add_file("hello.txt")
+
+    initial = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    create_branch("feature")
+
+    # Delete the file on main
+    Path("hello.txt").unlink()
+
+    from mini_git.index import load_index, save_index
+
+    index = load_index()
+    del index["hello.txt"]
+    save_index(index)
+
+    main = create_commit(
+        "Delete hello.txt",
+        "Test User",
+        "test@example.com"
+    )
+
+    comparison = compare_commit_snapshots(
+        initial,
+        main,
+        initial
+    )
+
+    assert comparison["hello.txt"]["ours_change"] == "deleted"
+    assert comparison["hello.txt"]["theirs_change"] == "unchanged"
