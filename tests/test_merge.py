@@ -8,6 +8,7 @@ from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.branches import create_branch, switch_branch
 from mini_git.merge import merge_file_changes
+from mini_git.merge import merge_commit_snapshots
 
 from mini_git.merge import (
     get_commit_parents,
@@ -269,3 +270,90 @@ def test_merge_different_new_files():
         "status": "conflict",
         "content": None
     }
+
+
+def test_merge_commit_snapshots_merges_independent_changes(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    result = merge_commit_snapshots(
+        initial,
+        main,
+        feature
+    )
+
+    assert result["merged_files"]["hello.txt"] == b"Feature content"
+    assert result["merged_files"]["main.txt"] == b"Main content"
+    assert result["deleted_files"] == []
+    assert result["conflicts"] == []
+
+
+def test_merge_commit_snapshots_detects_conflicts(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Make a conflicting change on main
+    Path("hello.txt").write_text("Main branch content")
+    add_file("hello.txt")
+
+    main = create_commit(
+        "Modify hello on main",
+        "Test User",
+        "test@example.com"
+    )
+
+    result = merge_commit_snapshots(
+        initial,
+        main,
+        feature
+    )
+
+    assert "hello.txt" in result["conflicts"]
+    assert "main.txt" in result["merged_files"]
+
+
+def test_merge_commit_snapshots_detects_deletions(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    Path("hello.txt").write_text("Original content")
+    add_file("hello.txt")
+
+    initial = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Delete the file on the current branch
+    Path("hello.txt").unlink()
+
+    from mini_git.index import load_index, save_index
+
+    index = load_index()
+    del index["hello.txt"]
+    save_index(index)
+
+    main = create_commit(
+        "Delete hello",
+        "Test User",
+        "test@example.com"
+    )
+
+    result = merge_commit_snapshots(
+        initial,
+        main,
+        initial
+    )
+
+    assert result["deleted_files"] == ["hello.txt"]
+    assert result["conflicts"] == []
+    assert "hello.txt" not in result["merged_files"]
