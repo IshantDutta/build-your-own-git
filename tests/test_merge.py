@@ -11,6 +11,10 @@ from mini_git.merge import merge_file_changes
 from mini_git.merge import merge_commit_snapshots
 from mini_git.merge import apply_merge_result
 from mini_git.objects import git_object_hash
+from mini_git.merge import (
+    create_conflict_content,
+    write_conflict_markers
+)
 
 
 from mini_git.merge import (
@@ -461,3 +465,80 @@ def test_apply_merge_result_updates_index(tmp_path, monkeypatch):
     )
 
     assert index["hello.txt"]["object_hash"] == expected_hash
+
+
+def test_create_conflict_content():
+    result = create_conflict_content(
+        b"Our version",
+        b"Their version"
+    )
+
+    expected = (
+        b"<<<<<<< HEAD\n"
+        b"Our version\n"
+        b"=======\n"
+        b"Their version\n"
+        b">>>>>>> MERGE_HEAD\n"
+    )
+
+    assert result == expected
+
+
+def test_create_conflict_content_rejects_binary():
+    with pytest.raises(ValueError, match="Binary files"):
+        create_conflict_content(
+            b"Text content",
+            b"\x00\x01\x02"
+        )
+
+
+def test_write_conflict_markers(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    Path("hello.txt").write_bytes(b"Our version")
+
+    comparison = {
+        "hello.txt": {
+            "base": b"Original",
+            "ours": b"Our version",
+            "theirs": b"Their version"
+        }
+    }
+
+    count = write_conflict_markers(
+        comparison,
+        ["hello.txt"]
+    )
+
+    assert count == 1
+
+    content = Path("hello.txt").read_bytes()
+
+    assert b"<<<<<<< HEAD" in content
+    assert b"Our version" in content
+    assert b"Their version" in content
+    assert b">>>>>>> MERGE_HEAD" in content
+
+
+def test_write_conflict_markers_rejects_binary(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+
+    Path("image.bin").write_bytes(b"\x00\x01")
+
+    comparison = {
+        "image.bin": {
+            "base": b"\x00",
+            "ours": b"\x00\x01",
+            "theirs": b"\x00\x02"
+        }
+    }
+
+    with pytest.raises(ValueError, match="Binary files"):
+        write_conflict_markers(
+            comparison,
+            ["image.bin"]
+        )
+
+    assert Path("image.bin").read_bytes() == b"\x00\x01"
