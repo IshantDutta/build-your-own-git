@@ -1,5 +1,9 @@
 from mini_git.history import get_commit_files
 from collections import deque
+from pathlib import Path, PurePosixPath
+
+from mini_git.index import load_index, save_index
+from mini_git.objects import git_object_hash
 
 from mini_git.history import read_commit
 
@@ -278,3 +282,189 @@ def merge_commit_snapshots(base_commit, ours_commit, theirs_commit):
         "deleted_files": sorted(deleted_files),
         "conflicts": sorted(conflicts)
     }
+
+
+def apply_merge_result(merge_result):
+    """
+    Apply a conflict-free merge result to the working directory.
+
+    Updates tracked files, removes deleted files,
+    and rebuilds the staging index.
+
+    If an operation fails, attempts to restore the
+    original working directory and index.
+    """
+
+    merged_files = merge_result["merged_files"]
+    deleted_files = merge_result["deleted_files"]
+    conflicts = merge_result["conflicts"]
+
+    # Never apply a merge that contains conflicts
+    if conflicts:
+        raise ValueError(
+            "Cannot apply merge: unresolved conflicts: "
+            + ", ".join(conflicts)
+        )
+
+    if not isinstance(merged_files, dict):
+        raise ValueError("Invalid merged files")
+
+    if not isinstance(deleted_files, list):
+        raise ValueError("Invalid deleted files")
+
+    # Read the current staging index
+    current_index = load_index()
+    current_files = set(current_index.keys())
+
+    target_files = set(merged_files.keys())
+    deleted_paths = set(deleted_files)
+
+    # A path cannot be both merged and deleted
+    if target_files & deleted_paths:
+        raise ValueError(
+            "Invalid merge result: a file cannot be "
+            "both merged and deleted"
+        )
+
+    affected_files = (
+        current_files | target_files | deleted_paths
+    )
+
+    # Validate all paths before modifying anything
+    for file_path in affected_files:
+
+        if not isinstance(file_path, str):
+            raise ValueError("Invalid file path in merge result")
+
+        relative_path = PurePosixPath(file_path)
+
+        if (
+            relative_path.is_absolute()
+            or not relative_path.parts
+            or any(
+                part in ("", ".", "..") or "\\" in part
+                for part in relative_path.parts
+            )
+            or relative_path.parts[0].casefold() == ".mygit"
+        ):
+            raise ValueError("Invalid file path in merge result")
+
+    # Check for file/directory path collisions
+    all_paths = target_files | deleted_paths
+
+    for file_path in all_paths:
+        path = PurePosixPath(file_path)
+
+        for parent in path.parents:
+            if parent.as_posix() in all_paths:
+                raise ValueError(
+                    "Invalid merge result: file/directory path conflict"
+                )
+
+    # Save original file contents for rollback
+    original_files = {}
+
+    for file_path in affected_files:
+
+        path = Path(file_path)
+
+        # Reject symbolic links
+        if path.is_symlink():
+            raise ValueError(
+                f"Cannot apply merge through symbolic link: {file_path}"
+            )
+
+        # Check parent directories for symbolic links
+        parent = path.parent
+
+        while parent != Path("."):
+            if parent.is_symlink():
+                raise ValueError(
+                    f"Cannot apply merge through symbolic link: {parent}"
+                )
+            parent = parent.parent
+
+        if path.exists():
+
+            if not path.is_file():
+                raise ValueError(
+                    f"Cannot apply merge over a directory: {file_path}"
+                )
+
+            original_files[file_path] = path.read_bytes()
+
+        else:
+            original_files[file_path] = None
+
+    try:
+        # Remove files deleted by the merge
+        for file_path in deleted_paths:
+
+            path = Path(file_path)
+
+            if path.is_file():
+                path.unlink()
+
+        # Write successfully merged files
+        new_index = {}
+
+        for file_path, content in merged_files.items():
+
+            if not isinstance(content, bytes):
+                raise ValueError(
+                    f"Invalid file content: {file_path}"
+                )
+
+            path = Path(file_path)
+
+            path.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            path.write_bytes(content)
+
+            object_hash = git_object_hash(
+                content,
+                "blob"
+            )
+
+            new_index[file_path] = {
+                "mode": "100644",
+                "object_hash": object_hash
+            }
+
+        # Update the staging index
+        save_index(new_index)
+
+    except Exception as original_error:
+
+        try:
+            # Restore original files
+            for file_path, content in original_files.items():
+
+                path = Path(file_path)
+
+                if path.exists() or path.is_symlink():
+
+                    if path.is_file() or path.is_symlink():
+                        path.unlink()
+
+                if content is not None:
+                    path.parent.mkdir(
+                        parents=True,
+                        exist_ok=True
+                    )
+                    path.write_bytes(content)
+
+            # Restore the original index
+            save_index(current_index)
+
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "Merge application failed and rollback was incomplete"
+            ) from rollback_error
+
+        raise original_error
+
+    return len(merged_files)
