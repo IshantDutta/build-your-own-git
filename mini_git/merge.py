@@ -1,11 +1,10 @@
-from mini_git.history import get_commit_files
+
 from collections import deque
 from pathlib import Path, PurePosixPath
 
-from mini_git.index import load_index, save_index
+from mini_git.history import get_commit_files, read_commit
+from mini_git.index import load_index, save_index, add_file
 from mini_git.objects import git_object_hash
-
-from mini_git.history import read_commit
 
 
 def validate_commit_hash(commit_hash):
@@ -14,22 +13,13 @@ def validate_commit_hash(commit_hash):
     if (
         not isinstance(commit_hash, str)
         or len(commit_hash) != 40
-        or any(
-            character not in "0123456789abcdef"
-            for character in commit_hash
-        )
+        or any(c not in "0123456789abcdef" for c in commit_hash)
     ):
         raise ValueError("Invalid commit hash")
 
 
 def get_commit_parents(commit_hash):
-    """
-    Return all parent hashes belonging to a commit.
-
-    Normal commits have one parent.
-    Initial commits have no parents.
-    Merge commits can have two parents.
-    """
+    """Return all parent hashes belonging to a commit."""
 
     validate_commit_hash(commit_hash)
 
@@ -43,25 +33,16 @@ def get_commit_parents(commit_hash):
     parents = []
 
     for line in metadata.splitlines():
-
         if line.startswith("parent "):
             parent_hash = line[7:].strip()
-
             validate_commit_hash(parent_hash)
-
             parents.append(parent_hash)
 
     return parents
 
 
 def get_ancestor_distances(commit_hash):
-    """
-    Find every ancestor of a commit and its distance.
-
-    The starting commit has distance 0.
-    Its parents have distance 1.
-    Their parents have distance 2, and so on.
-    """
+    """Find every ancestor and its distance from a commit."""
 
     validate_commit_hash(commit_hash)
 
@@ -69,7 +50,6 @@ def get_ancestor_distances(commit_hash):
     queue = deque([(commit_hash, 0)])
 
     while queue:
-
         current_hash, distance = queue.popleft()
 
         if current_hash in distances:
@@ -77,9 +57,7 @@ def get_ancestor_distances(commit_hash):
 
         distances[current_hash] = distance
 
-        parents = get_commit_parents(current_hash)
-
-        for parent_hash in parents:
+        for parent_hash in get_commit_parents(current_hash):
             if parent_hash not in distances:
                 queue.append((parent_hash, distance + 1))
 
@@ -87,31 +65,22 @@ def get_ancestor_distances(commit_hash):
 
 
 def find_common_ancestor(commit_a, commit_b):
-    """
-    Find the nearest common ancestor of two commits.
-
-    The closest shared ancestor is selected using the
-    smallest combined distance from both commits.
-    """
+    """Find the nearest common ancestor of two commits."""
 
     validate_commit_hash(commit_a)
     validate_commit_hash(commit_b)
 
-    # Find ancestors of both commits
     ancestors_a = get_ancestor_distances(commit_a)
     ancestors_b = get_ancestor_distances(commit_b)
 
-    # Find hashes shared by both histories
     common_ancestors = (
-        set(ancestors_a.keys())
-        & set(ancestors_b.keys())
+        set(ancestors_a.keys()) & set(ancestors_b.keys())
     )
 
     if not common_ancestors:
         raise ValueError("No common ancestor found")
 
-    # Select the closest shared ancestor
-    best_ancestor = min(
+    return min(
         common_ancestors,
         key=lambda commit_hash: (
             ancestors_a[commit_hash] + ancestors_b[commit_hash],
@@ -122,13 +91,9 @@ def find_common_ancestor(commit_a, commit_b):
         )
     )
 
-    return best_ancestor
-
 
 def classify_file_change(base_content, branch_content):
-    """
-    Identify how a file changed between the base and a branch.
-    """
+    """Identify how a file changed between the base and a branch."""
 
     if base_content is None and branch_content is None:
         return "unchanged"
@@ -146,22 +111,12 @@ def classify_file_change(base_content, branch_content):
 
 
 def compare_commit_snapshots(base_commit, ours_commit, theirs_commit):
-    """
-    Compare three commit snapshots.
+    """Compare the three snapshots used in a three-way merge."""
 
-    base_commit: Common ancestor
-    ours_commit: Current branch
-    theirs_commit: Branch being merged
-
-    Returns a dictionary containing each file and its changes.
-    """
-
-    # Retrieve files from all three commits
     base_files = get_commit_files(base_commit)
     ours_files = get_commit_files(ours_commit)
     theirs_files = get_commit_files(theirs_commit)
 
-    # Collect every file path appearing in any snapshot
     all_paths = (
         set(base_files.keys())
         | set(ours_files.keys())
@@ -171,69 +126,46 @@ def compare_commit_snapshots(base_commit, ours_commit, theirs_commit):
     comparison = {}
 
     for file_path in sorted(all_paths):
-
-        # Get file contents from each snapshot
         base_content = base_files.get(file_path)
         ours_content = ours_files.get(file_path)
         theirs_content = theirs_files.get(file_path)
-
-        # Classify changes independently
-        ours_change = classify_file_change(
-            base_content,
-            ours_content
-        )
-
-        theirs_change = classify_file_change(
-            base_content,
-            theirs_content
-        )
 
         comparison[file_path] = {
             "base": base_content,
             "ours": ours_content,
             "theirs": theirs_content,
-            "ours_change": ours_change,
-            "theirs_change": theirs_change
+            "ours_change": classify_file_change(
+                base_content, ours_content
+            ),
+            "theirs_change": classify_file_change(
+                base_content, theirs_content
+            )
         }
 
     return comparison
 
 
 def merge_file_changes(base_content, ours_content, theirs_content):
-    """
-    Decide how to merge one file using three-way comparison.
+    """Decide how to merge one file using three-way comparison."""
 
-    Returns:
-        {
-            "status": "merged" or "conflict",
-            "content": merged bytes or None
-        }
-
-    None represents a deleted file.
-    """
-
-    # Both branches made the same change
     if ours_content == theirs_content:
         return {
             "status": "merged",
             "content": ours_content
         }
 
-    # Only the incoming branch changed the file
     if ours_content == base_content:
         return {
             "status": "merged",
             "content": theirs_content
         }
 
-    # Only the current branch changed the file
     if theirs_content == base_content:
         return {
             "status": "merged",
             "content": ours_content
         }
 
-    # Both branches changed the file differently
     return {
         "status": "conflict",
         "content": None
@@ -241,14 +173,7 @@ def merge_file_changes(base_content, ours_content, theirs_content):
 
 
 def merge_commit_snapshots(base_commit, ours_commit, theirs_commit):
-    """
-    Analyse all files in three commit snapshots.
-
-    Returns:
-        merged_files: Files that can be merged automatically.
-        deleted_files: Files that should be deleted.
-        conflicts: Files requiring manual resolution.
-    """
+    """Analyse all files in three commit snapshots."""
 
     comparison = compare_commit_snapshots(
         base_commit,
@@ -261,7 +186,6 @@ def merge_commit_snapshots(base_commit, ours_commit, theirs_commit):
     conflicts = []
 
     for file_path, changes in comparison.items():
-
         result = merge_file_changes(
             changes["base"],
             changes["ours"],
@@ -288,18 +212,14 @@ def apply_merge_result(merge_result):
     """
     Apply a conflict-free merge result to the working directory.
 
-    Updates tracked files, removes deleted files,
-    and rebuilds the staging index.
-
-    If an operation fails, attempts to restore the
-    original working directory and index.
+    Attempts to restore original files and the index
+    if applying the merge fails.
     """
 
     merged_files = merge_result["merged_files"]
     deleted_files = merge_result["deleted_files"]
     conflicts = merge_result["conflicts"]
 
-    # Never apply a merge that contains conflicts
     if conflicts:
         raise ValueError(
             "Cannot apply merge: unresolved conflicts: "
@@ -312,27 +232,22 @@ def apply_merge_result(merge_result):
     if not isinstance(deleted_files, list):
         raise ValueError("Invalid deleted files")
 
-    # Read the current staging index
     current_index = load_index()
     current_files = set(current_index.keys())
 
     target_files = set(merged_files.keys())
     deleted_paths = set(deleted_files)
 
-    # A path cannot be both merged and deleted
     if target_files & deleted_paths:
         raise ValueError(
             "Invalid merge result: a file cannot be "
             "both merged and deleted"
         )
 
-    affected_files = (
-        current_files | target_files | deleted_paths
-    )
+    affected_files = current_files | target_files | deleted_paths
 
     # Validate all paths before modifying anything
     for file_path in affected_files:
-
         if not isinstance(file_path, str):
             raise ValueError("Invalid file path in merge result")
 
@@ -349,7 +264,7 @@ def apply_merge_result(merge_result):
         ):
             raise ValueError("Invalid file path in merge result")
 
-    # Check for file/directory path collisions
+    # Check file/directory path collisions
     all_paths = target_files | deleted_paths
 
     for file_path in all_paths:
@@ -361,20 +276,17 @@ def apply_merge_result(merge_result):
                     "Invalid merge result: file/directory path conflict"
                 )
 
-    # Save original file contents for rollback
+    # Save original contents for rollback
     original_files = {}
 
     for file_path in affected_files:
-
         path = Path(file_path)
 
-        # Reject symbolic links
         if path.is_symlink():
             raise ValueError(
                 f"Cannot apply merge through symbolic link: {file_path}"
             )
 
-        # Check parent directories for symbolic links
         parent = path.parent
 
         while parent != Path("."):
@@ -385,79 +297,58 @@ def apply_merge_result(merge_result):
             parent = parent.parent
 
         if path.exists():
-
             if not path.is_file():
                 raise ValueError(
                     f"Cannot apply merge over a directory: {file_path}"
                 )
 
             original_files[file_path] = path.read_bytes()
-
         else:
             original_files[file_path] = None
 
     try:
-        # Remove files deleted by the merge
+        # Remove deleted files
         for file_path in deleted_paths:
-
             path = Path(file_path)
 
             if path.is_file():
                 path.unlink()
 
-        # Write successfully merged files
+        # Write merged files and rebuild the index
         new_index = {}
 
         for file_path, content in merged_files.items():
-
             if not isinstance(content, bytes):
                 raise ValueError(
                     f"Invalid file content: {file_path}"
                 )
 
             path = Path(file_path)
-
-            path.parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
 
-            object_hash = git_object_hash(
-                content,
-                "blob"
-            )
+            object_hash = git_object_hash(content, "blob")
 
             new_index[file_path] = {
                 "mode": "100644",
                 "object_hash": object_hash
             }
 
-        # Update the staging index
         save_index(new_index)
 
-    except Exception as original_error:
-
+    except Exception:
         try:
-            # Restore original files
             for file_path, content in original_files.items():
-
                 path = Path(file_path)
 
                 if path.exists() or path.is_symlink():
-
                     if path.is_file() or path.is_symlink():
                         path.unlink()
 
                 if content is not None:
-                    path.parent.mkdir(
-                        parents=True,
-                        exist_ok=True
-                    )
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(content)
 
-            # Restore the original index
             save_index(current_index)
 
         except Exception as rollback_error:
@@ -465,7 +356,7 @@ def apply_merge_result(merge_result):
                 "Merge application failed and rollback was incomplete"
             ) from rollback_error
 
-        raise original_error
+        raise
 
     return len(merged_files)
 
@@ -476,19 +367,12 @@ def create_conflict_content(
     ours_label="HEAD",
     theirs_label="MERGE_HEAD"
 ):
-    """
-    Create standard conflict markers for a text file.
-
-    Binary files and invalid UTF-8 content are rejected.
-    """
+    """Create standard conflict markers for a text file."""
 
     if (
         not isinstance(ours_label, str)
         or not isinstance(theirs_label, str)
-        or any(
-            character in ours_label + theirs_label
-            for character in "\r\n"
-        )
+        or any(c in ours_label + theirs_label for c in "\r\n")
     ):
         raise ValueError("Invalid conflict labels")
 
@@ -520,7 +404,6 @@ def create_conflict_content(
         except UnicodeDecodeError:
             raise ValueError("File is not valid UTF-8 text")
 
-    # Build the conflict-marked text
     result = f"<<<<<<< {ours_label}\n"
 
     result += ours_text
@@ -529,7 +412,6 @@ def create_conflict_content(
         result += "\n"
 
     result += "=======\n"
-
     result += theirs_text
 
     if theirs_text and not theirs_text.endswith("\n"):
@@ -549,8 +431,8 @@ def write_conflict_markers(
     """
     Write conflict markers into all conflicting files.
 
-    The staging index is deliberately left unchanged.
-    If writing fails, original file contents are restored.
+    The staging index is left unchanged.
+    Original contents are restored if writing fails.
     """
 
     if not isinstance(comparison, dict):
@@ -561,10 +443,9 @@ def write_conflict_markers(
 
     conflict_files = {}
 
-    # Validate and prepare every conflict before writing
+    # Validate and prepare all conflict contents first
     for file_path in conflicts:
-
-        if file_path not in comparison:
+        if not isinstance(file_path, str) or file_path not in comparison:
             raise ValueError(
                 f"Missing comparison data for: {file_path}"
             )
@@ -587,20 +468,17 @@ def write_conflict_markers(
         if not isinstance(changes, dict):
             raise ValueError("Invalid conflict comparison")
 
-        marker_content = create_conflict_content(
+        conflict_files[file_path] = create_conflict_content(
             changes["ours"],
             changes["theirs"],
             ours_label,
             theirs_label
         )
 
-        conflict_files[file_path] = marker_content
-
-    # Save original contents for rollback
+    # Save original contents
     original_files = {}
 
     for file_path in conflict_files:
-
         path = Path(file_path)
 
         if path.is_symlink():
@@ -618,47 +496,32 @@ def write_conflict_markers(
             parent = parent.parent
 
         if path.exists():
-
             if not path.is_file():
                 raise ValueError(
                     f"Conflict path is not a file: {file_path}"
                 )
 
             original_files[file_path] = path.read_bytes()
-
         else:
             original_files[file_path] = None
 
     try:
-        # Write all conflict files
         for file_path, content in conflict_files.items():
-
             path = Path(file_path)
-
-            path.parent.mkdir(
-                parents=True,
-                exist_ok=True
-            )
-
+            path.parent.mkdir(parents=True, exist_ok=True)
             path.write_bytes(content)
 
-    except Exception as original_error:
-
+    except Exception:
         try:
-            # Restore original files
             for file_path, content in original_files.items():
-
                 path = Path(file_path)
 
-                if path.exists():
-                    if path.is_file():
+                if path.exists() or path.is_symlink():
+                    if path.is_file() or path.is_symlink():
                         path.unlink()
 
                 if content is not None:
-                    path.parent.mkdir(
-                        parents=True,
-                        exist_ok=True
-                    )
+                    path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_bytes(content)
 
         except Exception as rollback_error:
@@ -666,6 +529,73 @@ def write_conflict_markers(
                 "Conflict writing failed and rollback was incomplete"
             ) from rollback_error
 
-        raise original_error
+        raise
 
     return len(conflict_files)
+
+
+def has_conflict_markers(content):
+    """Check whether file contents contain Git conflict markers."""
+
+    if not isinstance(content, bytes):
+        raise ValueError("File content must be bytes")
+
+    for line in content.splitlines():
+        if (
+            line.startswith(b"<<<<<<< ")
+            or line == b"======="
+            or line.startswith(b">>>>>>> ")
+        ):
+            return True
+
+    return False
+
+
+def contains_conflict_markers(file_path):
+    """Check whether a file still contains conflict markers."""
+
+    path = Path(file_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Conflict file not found: {file_path}"
+        )
+
+    if path.is_symlink():
+        raise ValueError("Cannot inspect a symbolic link")
+
+    return has_conflict_markers(path.read_bytes())
+
+
+def mark_conflict_resolved(file_path):
+    """
+    Mark a manually resolved conflict as resolved.
+
+    Stage the file only when no conflict markers remain.
+    """
+
+    path = Path(file_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(
+            f"Conflict file not found: {file_path}"
+        )
+
+    if path.is_symlink():
+        raise ValueError("Cannot resolve a symbolic link")
+
+    parent = path.parent
+
+    while parent != Path("."):
+        if parent.is_symlink():
+            raise ValueError("Cannot resolve through a symbolic link")
+        parent = parent.parent
+
+    content = path.read_bytes()
+
+    if has_conflict_markers(content):
+        raise ValueError(
+            f"Cannot resolve {file_path}: conflict markers remain"
+        )
+
+    return add_file(file_path)
