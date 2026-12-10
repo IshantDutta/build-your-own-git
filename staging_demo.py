@@ -1,0 +1,1 @@
+print("Hello from Mini Git!")

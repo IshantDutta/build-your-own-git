@@ -9,6 +9,9 @@ from mini_git.commits import create_commit
 from mini_git.branches import create_branch, switch_branch
 from mini_git.merge import merge_file_changes
 from mini_git.merge import merge_commit_snapshots
+from mini_git.merge import apply_merge_result
+from mini_git.objects import git_object_hash
+
 
 from mini_git.merge import (
     get_commit_parents,
@@ -357,3 +360,104 @@ def test_merge_commit_snapshots_detects_deletions(
     assert result["deleted_files"] == ["hello.txt"]
     assert result["conflicts"] == []
     assert "hello.txt" not in result["merged_files"]
+
+
+def test_apply_merge_result_updates_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    Path("hello.txt").write_bytes(b"Old content")
+    add_file("hello.txt")
+
+    result = {
+        "merged_files": {
+            "hello.txt": b"New content"
+        },
+        "deleted_files": [],
+        "conflicts": []
+    }
+
+    count = apply_merge_result(result)
+
+    assert count == 1
+    assert Path("hello.txt").read_bytes() == b"New content"
+
+
+def test_apply_merge_result_adds_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    result = {
+        "merged_files": {
+            "docs/notes.txt": b"New notes"
+        },
+        "deleted_files": [],
+        "conflicts": []
+    }
+
+    apply_merge_result(result)
+
+    assert Path("docs/notes.txt").read_bytes() == b"New notes"
+
+
+def test_apply_merge_result_deletes_file(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    Path("hello.txt").write_bytes(b"Old content")
+    add_file("hello.txt")
+
+    result = {
+        "merged_files": {},
+        "deleted_files": ["hello.txt"],
+        "conflicts": []
+    }
+
+    apply_merge_result(result)
+
+    assert not Path("hello.txt").exists()
+
+
+def test_apply_merge_result_rejects_conflicts(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    Path("hello.txt").write_bytes(b"Original")
+    original = Path("hello.txt").read_bytes()
+
+    result = {
+        "merged_files": {},
+        "deleted_files": [],
+        "conflicts": ["hello.txt"]
+    }
+
+    with pytest.raises(ValueError, match="unresolved conflicts"):
+        apply_merge_result(result)
+
+    assert Path("hello.txt").read_bytes() == original
+
+
+def test_apply_merge_result_updates_index(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    result = {
+        "merged_files": {
+            "hello.txt": b"Merged content"
+        },
+        "deleted_files": [],
+        "conflicts": []
+    }
+
+    apply_merge_result(result)
+
+    from mini_git.index import load_index
+
+    index = load_index()
+
+    expected_hash = git_object_hash(
+        b"Merged content",
+        "blob"
+    )
+
+    assert index["hello.txt"]["object_hash"] == expected_hash
