@@ -7,24 +7,22 @@ from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.branches import create_branch, switch_branch
-from mini_git.merge import merge_file_changes
-from mini_git.merge import merge_commit_snapshots
-from mini_git.merge import apply_merge_result
+from mini_git.index import load_index, save_index
 from mini_git.objects import git_object_hash
-from mini_git.merge import (
-    create_conflict_content,
-    write_conflict_markers
-)
-
 
 from mini_git.merge import (
     get_commit_parents,
-    find_common_ancestor
-)
-
-from mini_git.merge import (
+    find_common_ancestor,
     classify_file_change,
-    compare_commit_snapshots
+    compare_commit_snapshots,
+    merge_file_changes,
+    merge_commit_snapshots,
+    apply_merge_result,
+    create_conflict_content,
+    write_conflict_markers,
+    has_conflict_markers,
+    contains_conflict_markers,
+    mark_conflict_resolved
 )
 
 
@@ -32,10 +30,9 @@ def create_diverged_branches(tmp_path, monkeypatch):
     """Create main and feature branches with separate commits."""
 
     monkeypatch.chdir(tmp_path)
-
     init_repository()
 
-    # Create the initial commit on main
+    # Initial commit on main
     Path("hello.txt").write_text("Initial content")
     add_file("hello.txt")
 
@@ -45,10 +42,9 @@ def create_diverged_branches(tmp_path, monkeypatch):
         "test@example.com"
     )
 
-    # Create feature branch
     create_branch("feature")
 
-    # Make a commit on feature
+    # Modify file on feature
     switch_branch("feature")
 
     Path("hello.txt").write_text("Feature content")
@@ -63,7 +59,6 @@ def create_diverged_branches(tmp_path, monkeypatch):
     # Return to main
     switch_branch("main")
 
-    # Make a separate commit on main
     Path("main.txt").write_text("Main content")
     add_file("main.txt")
 
@@ -75,6 +70,10 @@ def create_diverged_branches(tmp_path, monkeypatch):
 
     return initial_commit, feature_commit, main_commit
 
+
+# -----------------------------------------
+# Common ancestor tests
+# -----------------------------------------
 
 def test_initial_commit_has_no_parents(tmp_path, monkeypatch):
     initial, feature, main = create_diverged_branches(
@@ -98,9 +97,7 @@ def test_find_common_ancestor(tmp_path, monkeypatch):
         tmp_path, monkeypatch
     )
 
-    common_ancestor = find_common_ancestor(feature, main)
-
-    assert common_ancestor == initial
+    assert find_common_ancestor(feature, main) == initial
 
 
 def test_same_commit_is_its_own_common_ancestor(
@@ -117,6 +114,10 @@ def test_find_common_ancestor_rejects_invalid_hash():
     with pytest.raises(ValueError, match="Invalid commit hash"):
         find_common_ancestor("invalid", "also-invalid")
 
+
+# -----------------------------------------
+# Snapshot comparison tests
+# -----------------------------------------
 
 def test_classify_file_change():
     assert classify_file_change(None, None) == "unchanged"
@@ -137,18 +138,15 @@ def test_compare_commit_snapshots(tmp_path, monkeypatch):
         feature
     )
 
-    # hello.txt was modified on feature
     assert comparison["hello.txt"]["ours_change"] == "unchanged"
     assert comparison["hello.txt"]["theirs_change"] == "modified"
 
-    # main.txt was added on main
     assert comparison["main.txt"]["ours_change"] == "added"
     assert comparison["main.txt"]["theirs_change"] == "unchanged"
 
 
 def test_compare_snapshots_detects_deleted_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-
     init_repository()
 
     Path("hello.txt").write_text("Original content")
@@ -160,12 +158,7 @@ def test_compare_snapshots_detects_deleted_file(tmp_path, monkeypatch):
         "test@example.com"
     )
 
-    create_branch("feature")
-
-    # Delete the file on main
     Path("hello.txt").unlink()
-
-    from mini_git.index import load_index, save_index
 
     index = load_index()
     del index["hello.txt"]
@@ -187,8 +180,11 @@ def test_compare_snapshots_detects_deleted_file(tmp_path, monkeypatch):
     assert comparison["hello.txt"]["theirs_change"] == "unchanged"
 
 
+# -----------------------------------------
+# Three-way file merge tests
+# -----------------------------------------
+
 def test_merge_file_changes():
-    # Only incoming branch changed the file
     assert merge_file_changes(
         b"A", b"A", b"B"
     ) == {
@@ -196,7 +192,6 @@ def test_merge_file_changes():
         "content": b"B"
     }
 
-    # Only current branch changed the file
     assert merge_file_changes(
         b"A", b"B", b"A"
     ) == {
@@ -204,7 +199,6 @@ def test_merge_file_changes():
         "content": b"B"
     }
 
-    # Both branches made the same change
     assert merge_file_changes(
         b"A", b"B", b"B"
     ) == {
@@ -212,7 +206,6 @@ def test_merge_file_changes():
         "content": b"B"
     }
 
-    # Both branches changed the file differently
     assert merge_file_changes(
         b"A", b"B", b"C"
     ) == {
@@ -220,7 +213,6 @@ def test_merge_file_changes():
         "content": None
     }
 
-    # Both branches deleted the file
     assert merge_file_changes(
         b"A", None, None
     ) == {
@@ -228,7 +220,6 @@ def test_merge_file_changes():
         "content": None
     }
 
-    # Current branch deleted, incoming branch unchanged
     assert merge_file_changes(
         b"A", None, b"A"
     ) == {
@@ -236,7 +227,6 @@ def test_merge_file_changes():
         "content": None
     }
 
-    # Incoming branch deleted, current branch unchanged
     assert merge_file_changes(
         b"A", b"A", None
     ) == {
@@ -244,7 +234,6 @@ def test_merge_file_changes():
         "content": None
     }
 
-    # One branch deleted while the other modified
     assert merge_file_changes(
         b"A", None, b"B"
     ) == {
@@ -254,30 +243,26 @@ def test_merge_file_changes():
 
 
 def test_merge_identical_new_files():
-    result = merge_file_changes(
-        None,
-        b"New file",
-        b"New file"
-    )
-
-    assert result == {
+    assert merge_file_changes(
+        None, b"New file", b"New file"
+    ) == {
         "status": "merged",
         "content": b"New file"
     }
 
 
 def test_merge_different_new_files():
-    result = merge_file_changes(
-        None,
-        b"Version one",
-        b"Version two"
-    )
-
-    assert result == {
+    assert merge_file_changes(
+        None, b"Version one", b"Version two"
+    ) == {
         "status": "conflict",
         "content": None
     }
 
+
+# -----------------------------------------
+# Repository-wide merge analysis tests
+# -----------------------------------------
 
 def test_merge_commit_snapshots_merges_independent_changes(
     tmp_path, monkeypatch
@@ -305,7 +290,6 @@ def test_merge_commit_snapshots_detects_conflicts(
         tmp_path, monkeypatch
     )
 
-    # Make a conflicting change on main
     Path("hello.txt").write_text("Main branch content")
     add_file("hello.txt")
 
@@ -340,10 +324,7 @@ def test_merge_commit_snapshots_detects_deletions(
         "test@example.com"
     )
 
-    # Delete the file on the current branch
     Path("hello.txt").unlink()
-
-    from mini_git.index import load_index, save_index
 
     index = load_index()
     del index["hello.txt"]
@@ -366,6 +347,10 @@ def test_merge_commit_snapshots_detects_deletions(
     assert "hello.txt" not in result["merged_files"]
 
 
+# -----------------------------------------
+# Applying merge results tests
+# -----------------------------------------
+
 def test_apply_merge_result_updates_file(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     init_repository()
@@ -374,9 +359,7 @@ def test_apply_merge_result_updates_file(tmp_path, monkeypatch):
     add_file("hello.txt")
 
     result = {
-        "merged_files": {
-            "hello.txt": b"New content"
-        },
+        "merged_files": {"hello.txt": b"New content"},
         "deleted_files": [],
         "conflicts": []
     }
@@ -392,9 +375,7 @@ def test_apply_merge_result_adds_file(tmp_path, monkeypatch):
     init_repository()
 
     result = {
-        "merged_files": {
-            "docs/notes.txt": b"New notes"
-        },
+        "merged_files": {"docs/notes.txt": b"New notes"},
         "deleted_files": [],
         "conflicts": []
     }
@@ -446,16 +427,12 @@ def test_apply_merge_result_updates_index(tmp_path, monkeypatch):
     init_repository()
 
     result = {
-        "merged_files": {
-            "hello.txt": b"Merged content"
-        },
+        "merged_files": {"hello.txt": b"Merged content"},
         "deleted_files": [],
         "conflicts": []
     }
 
     apply_merge_result(result)
-
-    from mini_git.index import load_index
 
     index = load_index()
 
@@ -466,6 +443,10 @@ def test_apply_merge_result_updates_index(tmp_path, monkeypatch):
 
     assert index["hello.txt"]["object_hash"] == expected_hash
 
+
+# -----------------------------------------
+# Conflict marker generation tests
+# -----------------------------------------
 
 def test_create_conflict_content():
     result = create_conflict_content(
@@ -542,3 +523,77 @@ def test_write_conflict_markers_rejects_binary(
         )
 
     assert Path("image.bin").read_bytes() == b"\x00\x01"
+
+
+# -----------------------------------------
+# Conflict detection and resolution tests
+# -----------------------------------------
+
+def test_has_conflict_markers():
+    content = (
+        b"<<<<<<< HEAD\n"
+        b"Our content\n"
+        b"=======\n"
+        b"Their content\n"
+        b">>>>>>> MERGE_HEAD\n"
+    )
+
+    assert has_conflict_markers(content) is True
+
+
+def test_has_no_conflict_markers():
+    content = b"This is the resolved content.\n"
+
+    assert has_conflict_markers(content) is False
+
+
+def test_contains_conflict_markers(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    Path("hello.txt").write_bytes(
+        b"<<<<<<< HEAD\nOur version\n=======\n"
+        b"Their version\n>>>>>>> MERGE_HEAD\n"
+    )
+
+    assert contains_conflict_markers("hello.txt") is True
+
+
+def test_mark_conflict_resolved_rejects_unresolved_file(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    conflict_content = (
+        b"<<<<<<< HEAD\n"
+        b"Our content\n"
+        b"=======\n"
+        b"Their content\n"
+        b">>>>>>> MERGE_HEAD\n"
+    )
+
+    Path("hello.txt").write_bytes(conflict_content)
+
+    with pytest.raises(ValueError, match="conflict markers remain"):
+        mark_conflict_resolved("hello.txt")
+
+
+def test_mark_conflict_resolved_stages_file(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    resolved_content = b"This is my manually resolved version.\n"
+    Path("hello.txt").write_bytes(resolved_content)
+
+    mark_conflict_resolved("hello.txt")
+
+    index = load_index()
+
+    expected_hash = git_object_hash(
+        resolved_content,
+        "blob"
+    )
+
+    assert index["hello.txt"]["object_hash"] == expected_hash
