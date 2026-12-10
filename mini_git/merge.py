@@ -468,3 +468,204 @@ def apply_merge_result(merge_result):
         raise original_error
 
     return len(merged_files)
+
+
+def create_conflict_content(
+    ours_content,
+    theirs_content,
+    ours_label="HEAD",
+    theirs_label="MERGE_HEAD"
+):
+    """
+    Create standard conflict markers for a text file.
+
+    Binary files and invalid UTF-8 content are rejected.
+    """
+
+    if (
+        not isinstance(ours_label, str)
+        or not isinstance(theirs_label, str)
+        or any(
+            character in ours_label + theirs_label
+            for character in "\r\n"
+        )
+    ):
+        raise ValueError("Invalid conflict labels")
+
+    if ours_content is None:
+        ours_text = ""
+    else:
+        if not isinstance(ours_content, bytes):
+            raise ValueError("Invalid current file content")
+
+        if b"\0" in ours_content:
+            raise ValueError("Binary files cannot use conflict markers")
+
+        try:
+            ours_text = ours_content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("File is not valid UTF-8 text")
+
+    if theirs_content is None:
+        theirs_text = ""
+    else:
+        if not isinstance(theirs_content, bytes):
+            raise ValueError("Invalid incoming file content")
+
+        if b"\0" in theirs_content:
+            raise ValueError("Binary files cannot use conflict markers")
+
+        try:
+            theirs_text = theirs_content.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ValueError("File is not valid UTF-8 text")
+
+    # Build the conflict-marked text
+    result = f"<<<<<<< {ours_label}\n"
+
+    result += ours_text
+
+    if ours_text and not ours_text.endswith("\n"):
+        result += "\n"
+
+    result += "=======\n"
+
+    result += theirs_text
+
+    if theirs_text and not theirs_text.endswith("\n"):
+        result += "\n"
+
+    result += f">>>>>>> {theirs_label}\n"
+
+    return result.encode("utf-8")
+
+
+def write_conflict_markers(
+    comparison,
+    conflicts,
+    ours_label="HEAD",
+    theirs_label="MERGE_HEAD"
+):
+    """
+    Write conflict markers into all conflicting files.
+
+    The staging index is deliberately left unchanged.
+    If writing fails, original file contents are restored.
+    """
+
+    if not isinstance(comparison, dict):
+        raise ValueError("Invalid comparison data")
+
+    if not isinstance(conflicts, list):
+        raise ValueError("Invalid conflict list")
+
+    conflict_files = {}
+
+    # Validate and prepare every conflict before writing
+    for file_path in conflicts:
+
+        if file_path not in comparison:
+            raise ValueError(
+                f"Missing comparison data for: {file_path}"
+            )
+
+        relative_path = PurePosixPath(file_path)
+
+        if (
+            relative_path.is_absolute()
+            or not relative_path.parts
+            or any(
+                part in ("", ".", "..") or "\\" in part
+                for part in relative_path.parts
+            )
+            or relative_path.parts[0].casefold() == ".mygit"
+        ):
+            raise ValueError("Invalid conflict file path")
+
+        changes = comparison[file_path]
+
+        if not isinstance(changes, dict):
+            raise ValueError("Invalid conflict comparison")
+
+        marker_content = create_conflict_content(
+            changes["ours"],
+            changes["theirs"],
+            ours_label,
+            theirs_label
+        )
+
+        conflict_files[file_path] = marker_content
+
+    # Save original contents for rollback
+    original_files = {}
+
+    for file_path in conflict_files:
+
+        path = Path(file_path)
+
+        if path.is_symlink():
+            raise ValueError(
+                f"Cannot write through symbolic link: {file_path}"
+            )
+
+        parent = path.parent
+
+        while parent != Path("."):
+            if parent.is_symlink():
+                raise ValueError(
+                    f"Cannot write through symbolic link: {parent}"
+                )
+            parent = parent.parent
+
+        if path.exists():
+
+            if not path.is_file():
+                raise ValueError(
+                    f"Conflict path is not a file: {file_path}"
+                )
+
+            original_files[file_path] = path.read_bytes()
+
+        else:
+            original_files[file_path] = None
+
+    try:
+        # Write all conflict files
+        for file_path, content in conflict_files.items():
+
+            path = Path(file_path)
+
+            path.parent.mkdir(
+                parents=True,
+                exist_ok=True
+            )
+
+            path.write_bytes(content)
+
+    except Exception as original_error:
+
+        try:
+            # Restore original files
+            for file_path, content in original_files.items():
+
+                path = Path(file_path)
+
+                if path.exists():
+                    if path.is_file():
+                        path.unlink()
+
+                if content is not None:
+                    path.parent.mkdir(
+                        parents=True,
+                        exist_ok=True
+                    )
+                    path.write_bytes(content)
+
+        except Exception as rollback_error:
+            raise RuntimeError(
+                "Conflict writing failed and rollback was incomplete"
+            ) from rollback_error
+
+        raise original_error
+
+    return len(conflict_files)
