@@ -11,6 +11,12 @@ from mini_git.index import load_index, save_index
 from mini_git.objects import git_object_hash
 
 from mini_git.merge import (
+    write_merge_state,
+    read_merge_state,
+    clear_merge_state
+)
+
+from mini_git.merge import (
     get_commit_parents,
     find_common_ancestor,
     classify_file_change,
@@ -597,3 +603,83 @@ def test_mark_conflict_resolved_stages_file(
     )
 
     assert index["hello.txt"]["object_hash"] == expected_hash
+
+
+# -----------------------------------------
+# Persistent merge state tests
+# -----------------------------------------
+
+def test_write_and_read_merge_state(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    ours = "a" * 40
+    theirs = "b" * 40
+    base = "c" * 40
+
+    write_merge_state(ours, theirs, base)
+
+    state = read_merge_state()
+
+    assert state == {
+        "ours": ours,
+        "theirs": theirs,
+        "base": base
+    }
+
+
+def test_write_merge_state_rejects_existing_state(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    write_merge_state(
+        "a" * 40,
+        "b" * 40,
+        "c" * 40
+    )
+
+    with pytest.raises(ValueError, match="already in progress"):
+        write_merge_state(
+            "d" * 40,
+            "e" * 40,
+            "f" * 40
+        )
+
+
+def test_write_merge_state_rejects_invalid_hash(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    with pytest.raises(ValueError, match="Invalid commit hash"):
+        write_merge_state(
+            "invalid",
+            "b" * 40,
+            "c" * 40
+        )
+
+
+def test_clear_merge_state(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    write_merge_state(
+        "a" * 40,
+        "b" * 40,
+        "c" * 40
+    )
+
+    assert clear_merge_state() is True
+
+    with pytest.raises(FileNotFoundError, match="No merge"):
+        read_merge_state()
+
+
+def test_clear_merge_state_when_missing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    assert clear_merge_state() is False

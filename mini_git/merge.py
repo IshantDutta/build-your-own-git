@@ -1,3 +1,5 @@
+import json
+
 
 from collections import deque
 from pathlib import Path, PurePosixPath
@@ -599,3 +601,102 @@ def mark_conflict_resolved(file_path):
         )
 
     return add_file(file_path)
+
+
+# -----------------------------------------
+# Persistent merge state
+# -----------------------------------------
+
+MERGE_STATE_PATH = Path(".mygit") / "MERGE_STATE"
+
+
+def write_merge_state(ours_commit, theirs_commit, base_commit):
+    """
+    Save information about an unfinished merge.
+
+    This allows Mini Git to remember the merge
+    even after the program exits.
+    """
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    for commit_hash in (ours_commit, theirs_commit, base_commit):
+        validate_commit_hash(commit_hash)
+
+    if ours_commit == theirs_commit:
+        raise ValueError("Cannot merge a commit with itself")
+
+    if MERGE_STATE_PATH.exists():
+        raise ValueError("A merge is already in progress")
+
+    state = {
+        "ours": ours_commit,
+        "theirs": theirs_commit,
+        "base": base_commit
+    }
+
+    temporary_path = MERGE_STATE_PATH.with_suffix(".tmp")
+
+    try:
+        temporary_path.write_text(
+            json.dumps(state, indent=4),
+            encoding="utf-8"
+        )
+
+        temporary_path.replace(MERGE_STATE_PATH)
+
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+    return state
+
+
+def read_merge_state():
+    """
+    Read and validate the saved merge state.
+    """
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    if not MERGE_STATE_PATH.is_file():
+        raise FileNotFoundError("No merge is currently in progress")
+
+    try:
+        state = json.loads(
+            MERGE_STATE_PATH.read_text(encoding="utf-8")
+        )
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        raise ValueError("Invalid merge state file")
+
+    if not isinstance(state, dict):
+        raise ValueError("Invalid merge state file")
+
+    if set(state.keys()) != {"ours", "theirs", "base"}:
+        raise ValueError("Invalid merge state fields")
+
+    for commit_hash in state.values():
+        validate_commit_hash(commit_hash)
+
+    if state["ours"] == state["theirs"]:
+        raise ValueError("Invalid merge state: identical commits")
+
+    return state
+
+
+def clear_merge_state():
+    """
+    Remove the saved merge state after a merge finishes.
+    """
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    if not MERGE_STATE_PATH.exists():
+        return False
+
+    MERGE_STATE_PATH.unlink()
+
+    return True
