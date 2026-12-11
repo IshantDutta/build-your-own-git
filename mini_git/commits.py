@@ -124,7 +124,12 @@ def store_commit_object(content):
     return commit_hash
 
 
-def create_commit(message, author_name, author_email):
+def create_commit(
+    message,
+    author_name,
+    author_email,
+    second_parent=None
+):
     """
     Create a commit from the current staging area.
 
@@ -134,6 +139,8 @@ def create_commit(message, author_name, author_email):
     3. Create a commit object.
     4. Store the commit.
     5. Update the current branch.
+
+    An optional second_parent allows creation of merge commits.
     """
 
     # Check repository
@@ -189,6 +196,29 @@ def create_commit(message, author_name, author_email):
         if not parent_hash:
             parent_hash = None
 
+    # Validate optional second parent
+    if second_parent is not None:
+
+        if (
+            not isinstance(second_parent, str)
+            or len(second_parent) != 40
+            or any(
+                c not in "0123456789abcdef"
+                for c in second_parent
+            )
+        ):
+            raise ValueError("Invalid second parent commit hash")
+
+        if not parent_hash:
+            raise ValueError(
+                "A merge commit must have a first parent"
+            )
+
+        if second_parent == parent_hash:
+            raise ValueError(
+                "Merge commit parents must be different"
+            )
+
     # Step 1: Read staging area
     index = load_index()
 
@@ -210,8 +240,13 @@ def create_commit(message, author_name, author_email):
     # Step 3: Construct commit content
     commit_content = f"tree {tree_hash}\n"
 
+    # Add first parent
     if parent_hash:
         commit_content += f"parent {parent_hash}\n"
+
+    # Add second parent for merge commits
+    if second_parent is not None:
+        commit_content += f"parent {second_parent}\n"
 
     commit_content += f"author {author}\n"
     commit_content += f"committer {author}\n"
