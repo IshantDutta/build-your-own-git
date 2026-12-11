@@ -10,6 +10,7 @@ from mini_git.branches import create_branch, switch_branch
 from mini_git.index import load_index, save_index
 from mini_git.objects import git_object_hash
 from mini_git.merge import continue_merge
+from mini_git.merge import start_merge
 
 from mini_git.merge import (
     write_merge_state,
@@ -806,3 +807,63 @@ def test_continue_merge_rejects_changed_branch(
         )
 
     assert Path(".mygit/MERGE_STATE").exists()
+
+
+# -----------------------------------------
+# Merge initiation tests
+# -----------------------------------------
+
+def test_start_merge_applies_independent_changes(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    result = start_merge("feature")
+
+    assert result["status"] == "merged"
+
+    assert Path("hello.txt").read_text() == "Feature content"
+    assert Path("main.txt").read_text() == "Main content"
+
+    state = read_merge_state()
+
+    assert state["ours"] == main
+    assert state["theirs"] == feature
+    assert state["base"] == initial
+
+
+def test_start_merge_detects_conflicts(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Create a conflicting change on main
+    Path("hello.txt").write_text("Main conflicting content")
+    add_file("hello.txt")
+
+    main = create_commit(
+        "Conflicting main change",
+        "Test User",
+        "test@example.com"
+    )
+
+    result = start_merge("feature")
+
+    assert result["status"] == "conflicts"
+    assert "hello.txt" in result["conflicts"]
+
+    content = Path("hello.txt").read_bytes()
+
+    assert b"<<<<<<< HEAD" in content
+    assert b"Main conflicting content" in content
+    assert b"Feature content" in content
+
+    state = read_merge_state()
+
+    assert state["ours"] == main
+    assert state["theirs"] == feature
+    assert state["base"] == initial
