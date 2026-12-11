@@ -832,3 +832,163 @@ def continue_merge(author_name, author_email, message="Merge commit"):
     clear_merge_state()
 
     return commit_hash
+
+
+
+def start_merge(branch_name):
+    """
+    Start merging another branch into the current branch.
+
+    Automatically applies changes that can be merged.
+    Writes conflict markers for conflicting files.
+    Saves merge information for later continuation.
+    """
+
+    import re
+
+    from mini_git.checkout import (
+        check_staging_area_clean,
+        check_unstaged_changes,
+        check_untracked_conflicts
+    )
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    # Validate the supplied branch name
+    if (
+        not isinstance(branch_name, str)
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", branch_name)
+    ):
+        raise ValueError("Invalid branch name")
+
+    # Do not allow another merge to start while one is unfinished
+    if MERGE_STATE_PATH.exists():
+        raise ValueError("A merge is already in progress")
+
+    # Read the current branch from HEAD
+    head_path = Path(".mygit/HEAD")
+
+    head_content = head_path.read_text(
+        encoding="utf-8"
+    ).strip()
+
+    if not head_content.startswith("ref: refs/heads/"):
+        raise ValueError("Detached HEAD is not supported")
+
+    current_branch = head_content[len("ref: refs/heads/"):]
+
+    if (
+        not current_branch
+        or not re.fullmatch(r"[A-Za-z0-9._-]+", current_branch)
+    ):
+        raise ValueError("Invalid current branch reference")
+
+    # Do not merge the current branch into itself
+    if branch_name == current_branch:
+        raise ValueError("Cannot merge a branch into itself")
+
+    # Read both branch references
+    ours_path = Path(".mygit/refs/heads") / current_branch
+    theirs_path = Path(".mygit/refs/heads") / branch_name
+
+    if not ours_path.is_file():
+        raise ValueError("Current branch has no commits")
+
+    if not theirs_path.is_file():
+        raise ValueError(f"Branch '{branch_name}' does not exist")
+
+    ours_commit = ours_path.read_text(
+        encoding="ascii"
+    ).strip()
+
+    theirs_commit = theirs_path.read_text(
+        encoding="ascii"
+    ).strip()
+
+    validate_commit_hash(ours_commit)
+    validate_commit_hash(theirs_commit)
+
+    if ours_commit == theirs_commit:
+        return {
+            "status": "up-to-date",
+            "message": "Both branches point to the same commit."
+        }
+
+    # Check that the working directory is safe to modify
+    check_staging_area_clean(ours_commit)
+    check_unstaged_changes()
+    check_untracked_conflicts(theirs_commit)
+
+    # Find the common ancestor
+    base_commit = find_common_ancestor(
+        ours_commit,
+        theirs_commit
+    )
+
+    # Check whether the target branch is already merged
+    if base_commit == theirs_commit:
+        return {
+            "status": "up-to-date",
+            "message": "Already up to date."
+        }
+
+    # Fast-forward support will be added separately
+    if base_commit == ours_commit:
+        raise ValueError(
+            "Fast-forward merge is not supported yet."
+        )
+
+    # Compare all three commit snapshots
+    comparison = compare_commit_snapshots(
+        base_commit,
+        ours_commit,
+        theirs_commit
+    )
+
+    # Calculate the merge result
+    result = merge_commit_snapshots(
+        base_commit,
+        ours_commit,
+        theirs_commit
+    )
+
+    # Save merge information before modifying files
+    write_merge_state(
+        ours_commit,
+        theirs_commit,
+        base_commit
+    )
+
+    try:
+        # Apply changes that do not have conflicts
+        apply_merge_result({
+            "merged_files": result["merged_files"],
+            "deleted_files": result["deleted_files"],
+            "conflicts": []
+        })
+
+        # Write conflict markers where required
+        if result["conflicts"]:
+            write_conflict_markers(
+                comparison,
+                result["conflicts"]
+            )
+
+    except Exception:
+        # Keep merge state if setup partially succeeded.
+        # This allows recovery instead of losing merge information.
+        raise
+
+    if result["conflicts"]:
+        return {
+            "status": "conflicts",
+            "message": "Merge started with conflicts.",
+            "conflicts": result["conflicts"]
+        }
+
+    return {
+        "status": "merged",
+        "message": "Merge changes applied successfully.",
+        "conflicts": []
+    }
