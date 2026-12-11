@@ -7,6 +7,7 @@ from pathlib import Path, PurePosixPath
 from mini_git.history import get_commit_files, read_commit
 from mini_git.index import load_index, save_index, add_file
 from mini_git.objects import git_object_hash
+from mini_git.commits import create_commit
 
 
 def validate_commit_hash(commit_hash):
@@ -700,3 +701,134 @@ def clear_merge_state():
     MERGE_STATE_PATH.unlink()
 
     return True
+
+
+def continue_merge(author_name, author_email, message="Merge commit"):
+    """
+    Complete an unfinished merge by creating a two-parent commit.
+
+    The resolved files must already be staged.
+    """
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    # Read the saved merge information
+    state = read_merge_state()
+
+    ours_commit = state["ours"]
+    theirs_commit = state["theirs"]
+    base_commit = state["base"]
+
+    # Verify that HEAD still points to the original branch commit
+    head_path = Path(".mygit/HEAD")
+
+    head_content = head_path.read_text(
+        encoding="utf-8"
+    ).strip()
+
+    if not head_content.startswith("ref: "):
+        raise ValueError("Detached HEAD is not supported")
+
+    branch_reference = head_content[5:]
+    branch_path = Path(".mygit") / branch_reference
+
+    if (
+        Path(branch_reference).is_absolute()
+        or ".." in Path(branch_reference).parts
+    ):
+        raise ValueError("Invalid branch reference")
+
+    if not branch_path.is_file():
+        raise ValueError("Current branch reference is missing")
+
+    current_commit = branch_path.read_text(
+        encoding="ascii"
+    ).strip()
+
+    if current_commit != ours_commit:
+        raise ValueError(
+            "Cannot continue merge: current branch has changed"
+        )
+
+    # Recalculate which files originally had conflicts
+    comparison = compare_commit_snapshots(
+        base_commit,
+        ours_commit,
+        theirs_commit
+    )
+
+    conflicts = [
+        file_path
+        for file_path, changes in comparison.items()
+        if merge_file_changes(
+            changes["base"],
+            changes["ours"],
+            changes["theirs"]
+        )["status"] == "conflict"
+    ]
+
+    # Load the staging index
+    index = load_index()
+
+    # Every conflicting file must be resolved and staged
+    for file_path in conflicts:
+
+        path = Path(file_path)
+
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(
+                f"Conflict file is missing or invalid: {file_path}"
+            )
+
+        content = path.read_bytes()
+
+        if has_conflict_markers(content):
+            raise ValueError(
+                f"Unresolved conflict markers remain: {file_path}"
+            )
+
+        if file_path not in index:
+            raise ValueError(
+                f"Conflict file has not been staged: {file_path}"
+            )
+
+        expected_hash = git_object_hash(content, "blob")
+
+        if index[file_path]["object_hash"] != expected_hash:
+            raise ValueError(
+                f"Conflict file has unstaged changes: {file_path}"
+            )
+
+    # Ensure all indexed files match their working-tree contents
+    for file_path, details in index.items():
+
+        path = Path(file_path)
+
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(
+                f"Staged file is missing or invalid: {file_path}"
+            )
+
+        current_hash = git_object_hash(
+            path.read_bytes(),
+            "blob"
+        )
+
+        if current_hash != details["object_hash"]:
+            raise ValueError(
+                f"Unstaged changes detected in {file_path}"
+            )
+
+    # Create the merge commit with two parents
+    commit_hash = create_commit(
+        message,
+        author_name,
+        author_email,
+        second_parent=theirs_commit
+    )
+
+    # Clear merge state only after successful commit creation
+    clear_merge_state()
+
+    return commit_hash
