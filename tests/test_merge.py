@@ -9,6 +9,7 @@ from mini_git.commits import create_commit
 from mini_git.branches import create_branch, switch_branch
 from mini_git.index import load_index, save_index
 from mini_git.objects import git_object_hash
+from mini_git.merge import continue_merge
 
 from mini_git.merge import (
     write_merge_state,
@@ -683,3 +684,125 @@ def test_clear_merge_state_when_missing(tmp_path, monkeypatch):
     init_repository()
 
     assert clear_merge_state() is False
+
+
+# -----------------------------------------
+# Merge continuation tests
+# -----------------------------------------
+
+def test_continue_merge_creates_two_parent_commit(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Prepare the conflict-free merge result
+    result = merge_commit_snapshots(
+        initial,
+        main,
+        feature
+    )
+
+    apply_merge_result(result)
+
+    # Save the unfinished merge state
+    write_merge_state(main, feature, initial)
+
+    # Complete the merge
+    merge_commit = continue_merge(
+        "Test User",
+        "test@example.com"
+    )
+
+    # Verify both parents
+    assert get_commit_parents(merge_commit) == [
+        main,
+        feature
+    ]
+
+    # Verify merge state was removed
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+
+def test_continue_merge_rejects_missing_merge_state(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    with pytest.raises(
+        FileNotFoundError,
+        match="No merge is currently in progress"
+    ):
+        continue_merge(
+            "Test User",
+            "test@example.com"
+        )
+
+
+def test_continue_merge_rejects_unresolved_conflicts(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Create a conflicting change on main
+    Path("hello.txt").write_text("Main conflicting content")
+    add_file("hello.txt")
+
+    main = create_commit(
+        "Conflicting main change",
+        "Test User",
+        "test@example.com"
+    )
+
+    write_merge_state(main, feature, initial)
+
+    # The conflicting file has not been resolved or staged
+    with pytest.raises(
+        ValueError,
+        match="Unresolved conflict markers remain|Conflict file has"
+    ):
+        # Write conflict markers first
+        comparison = compare_commit_snapshots(
+            initial,
+            main,
+            feature
+        )
+
+        write_conflict_markers(
+            comparison,
+            ["hello.txt"]
+        )
+
+        continue_merge(
+            "Test User",
+            "test@example.com"
+        )
+
+    # The merge must remain unfinished
+    assert Path(".mygit/MERGE_STATE").exists()
+
+
+def test_continue_merge_rejects_changed_branch(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    write_merge_state(main, feature, initial)
+
+    # Change the current branch reference
+    branch_path = Path(".mygit/refs/heads/main")
+    branch_path.write_text(initial + "\n")
+
+    with pytest.raises(ValueError, match="current branch has changed"):
+        continue_merge(
+            "Test User",
+            "test@example.com"
+        )
+
+    assert Path(".mygit/MERGE_STATE").exists()
