@@ -4,11 +4,16 @@ from mini_git.repository import (
     set_config,
     get_config
 )
+
 from mini_git.index import add_file
 from mini_git.commits import create_commit
 from mini_git.history import show_log
-from mini_git.branches import list_branches, create_branch
-from mini_git.branches import list_branches, create_branch, switch_branch
+from mini_git.branches import (
+    list_branches,
+    create_branch,
+    switch_branch
+)
+from mini_git.merge import continue_merge
 
 
 def execute_command(command, arguments=None):
@@ -28,7 +33,11 @@ def execute_command(command, arguments=None):
             return
 
         for filename in arguments:
-            add_file(filename)
+            try:
+                add_file(filename)
+            except (ValueError, FileNotFoundError) as error:
+                print(f"Error: {error}")
+                return
 
     # Configure user details
     elif command == "config":
@@ -127,18 +136,19 @@ def execute_command(command, arguments=None):
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
-            # Display commit history
+    # Display commit history
     elif command == "log":
+
         try:
             show_log()
 
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
-        # Manage branches
+
+    # Manage branches
     elif command == "branch":
 
         try:
-            # List branches
             if len(arguments) == 0:
 
                 branches = list_branches()
@@ -149,7 +159,6 @@ def execute_command(command, arguments=None):
                     for branch in branches:
                         print(branch)
 
-            # Create a branch
             elif len(arguments) == 1:
 
                 create_branch(arguments[0])
@@ -162,16 +171,70 @@ def execute_command(command, arguments=None):
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
-    
+    # Switch branches
     elif command == "checkout":
+
         try:
             if len(arguments) != 1:
                 print("Usage: python main.py checkout <branch-name>")
             else:
                 switch_branch(arguments[0])
+
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
+    # Continue an unfinished merge
+    elif command == "merge":
+
+        if not arguments:
+            print("Usage: python main.py merge --continue")
+            return
+
+        if arguments[0] != "--continue":
+            print("Usage: python main.py merge --continue")
+            return
+
+        message = "Merge commit"
+
+        i = 1
+
+        while i < len(arguments):
+
+            if arguments[i] in ("-m", "--message"):
+
+                if i + 1 >= len(arguments):
+                    print("Error: Please provide a merge commit message.")
+                    return
+
+                message = arguments[i + 1]
+                i += 2
+
+            else:
+                print(f"Error: Unknown merge argument: {arguments[i]}")
+                return
+
+        # Use saved author information
+        author_name = get_config("user.name")
+        author_email = get_config("user.email")
+
+        if not author_name or not author_email:
+            print("Error: Configure your name and email first.")
+            print('Use: python main.py config user.name "Your Name"')
+            print('Use: python main.py config user.email "you@example.com"')
+            return
+
+        try:
+            commit_hash = continue_merge(
+                author_name,
+                author_email,
+                message
+            )
+
+            print("Merge completed successfully.")
+            print(f"Merge commit: {commit_hash}")
+
+        except (ValueError, FileNotFoundError, RuntimeError) as error:
+            print(f"Error: {error}")
 
     else:
         print(f"Unknown command: {command}")
