@@ -1,5 +1,6 @@
 
 import zlib
+import pytest
 from pathlib import Path
 
 from mini_git.repository import init_repository
@@ -27,24 +28,19 @@ def read_commit_object(commit_hash):
 def test_create_initial_commit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    # Initialize a new repository
     init_repository()
 
-    # Create and stage a file
     Path("hello.txt").write_text("Hello, Git!")
     add_file("hello.txt")
 
-    # Create the first commit
     commit_hash = create_commit(
         "Initial commit",
         "Test User",
         "test@example.com"
     )
 
-    # Check that a valid SHA-1 hash was returned
     assert len(commit_hash) == 40
 
-    # Check that main points to this commit
     branch_file = Path(".mygit/refs/heads/main")
     assert branch_file.read_text().strip() == commit_hash
 
@@ -53,35 +49,28 @@ def test_create_initial_commit(tmp_path, monkeypatch):
 def test_create_second_commit(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    # Initialize a new repository
     init_repository()
 
-    # Create and stage the first version
     Path("hello.txt").write_text("First version")
     add_file("hello.txt")
 
-    # Create the first commit
     first_commit = create_commit(
         "First commit",
         "Test User",
         "test@example.com"
     )
 
-    # Modify and stage the file
     Path("hello.txt").write_text("Second version")
     add_file("hello.txt")
 
-    # Create the second commit
     second_commit = create_commit(
         "Second commit",
         "Test User",
         "test@example.com"
     )
 
-    # Check that both commits have different hashes
     assert first_commit != second_commit
 
-    # Check that main points to the second commit
     branch_file = Path(".mygit/refs/heads/main")
     assert branch_file.read_text().strip() == second_commit
 
@@ -90,35 +79,28 @@ def test_create_second_commit(tmp_path, monkeypatch):
 def test_second_commit_has_correct_parent(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    # Initialize a new repository
     init_repository()
 
-    # Create and stage the first version
     Path("hello.txt").write_text("First version")
     add_file("hello.txt")
 
-    # Create the first commit
     first_commit = create_commit(
         "First commit",
         "Test User",
         "test@example.com"
     )
 
-    # Modify and stage the file
     Path("hello.txt").write_text("Second version")
     add_file("hello.txt")
 
-    # Create the second commit
     second_commit = create_commit(
         "Second commit",
         "Test User",
         "test@example.com"
     )
 
-    # Read the actual second commit object
     commit_content = read_commit_object(second_commit)
 
-    # Check that the parent is the first commit
     assert f"parent {first_commit}" in commit_content
 
 
@@ -126,45 +108,129 @@ def test_second_commit_has_correct_parent(tmp_path, monkeypatch):
 def test_commit_metadata_and_tree(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
 
-    # Initialize repository
     init_repository()
 
-    # Create and stage a file
     Path("hello.txt").write_text("Hello, Git!")
     add_file("hello.txt")
 
-    # Create commit
     commit_hash = create_commit(
         "Testing commit metadata",
         "Test User",
         "test@example.com"
     )
 
-    # Read the commit object
     commit_content = read_commit_object(commit_hash)
 
-    # Verify commit message
     assert "Testing commit metadata" in commit_content
 
-    # Verify author and committer
     assert "author Test User <test@example.com>" in commit_content
     assert "committer Test User <test@example.com>" in commit_content
 
-    # Extract tree hash from the first line
     tree_hash = commit_content.splitlines()[0].split(" ")[1]
 
-    # Locate the stored tree object
     tree_path = (
         Path(".mygit/objects")
         / tree_hash[:2]
         / tree_hash[2:]
     )
 
-    # Verify that the tree object exists
     assert tree_path.exists()
 
-    # Verify that it is a valid compressed object
     tree_data = zlib.decompress(tree_path.read_bytes())
     header, content = tree_data.split(b"\0", 1)
 
     assert header.startswith(b"tree ")
+
+
+# Test 5: Merge commit has two parents
+def test_merge_commit_has_two_parents(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+
+    init_repository()
+
+    Path("hello.txt").write_text("Initial content")
+    add_file("hello.txt")
+
+    first_commit = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    Path("hello.txt").write_text("Feature content")
+    add_file("hello.txt")
+
+    second_commit = create_commit(
+        "Feature commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    merge_commit = create_commit(
+        "Merge feature",
+        "Test User",
+        "test@example.com",
+        second_parent=first_commit
+    )
+
+    content = read_commit_object(merge_commit)
+
+    parents = [
+        line[7:]
+        for line in content.splitlines()
+        if line.startswith("parent ")
+    ]
+
+    assert parents == [second_commit, first_commit]
+
+
+# Test 6: Reject an invalid second parent
+def test_merge_commit_rejects_invalid_second_parent(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+
+    init_repository()
+
+    Path("hello.txt").write_text("Initial content")
+    add_file("hello.txt")
+
+    create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    with pytest.raises(ValueError, match="Invalid second parent"):
+        create_commit(
+            "Invalid merge",
+            "Test User",
+            "test@example.com",
+            second_parent="invalid"
+        )
+
+
+# Test 7: Reject identical merge parents
+def test_merge_commit_rejects_same_parents(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+
+    init_repository()
+
+    Path("hello.txt").write_text("Initial content")
+    add_file("hello.txt")
+
+    first_commit = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    with pytest.raises(ValueError, match="must be different"):
+        create_commit(
+            "Invalid merge",
+            "Test User",
+            "test@example.com",
+            second_parent=first_commit
+        )
