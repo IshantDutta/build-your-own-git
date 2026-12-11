@@ -45,7 +45,7 @@ def get_commit_parents(commit_hash):
 
 
 def get_ancestor_distances(commit_hash):
-    """Find every ancestor and its distance from a commit."""
+    """Find every ancestor of a commit and its distance."""
 
     validate_commit_hash(commit_hash)
 
@@ -655,9 +655,7 @@ def write_merge_state(ours_commit, theirs_commit, base_commit):
 
 
 def read_merge_state():
-    """
-    Read and validate the saved merge state.
-    """
+    """Read and validate the saved merge state."""
 
     if not Path(".mygit").is_dir():
         raise FileNotFoundError("Not a Mini Git repository")
@@ -688,9 +686,7 @@ def read_merge_state():
 
 
 def clear_merge_state():
-    """
-    Remove the saved merge state after a merge finishes.
-    """
+    """Remove the saved merge state after a merge finishes."""
 
     if not Path(".mygit").is_dir():
         raise FileNotFoundError("Not a Mini Git repository")
@@ -834,7 +830,6 @@ def continue_merge(author_name, author_email, message="Merge commit"):
     return commit_hash
 
 
-
 def start_merge(branch_name):
     """
     Start merging another branch into the current branch.
@@ -849,7 +844,8 @@ def start_merge(branch_name):
     from mini_git.checkout import (
         check_staging_area_clean,
         check_unstaged_changes,
-        check_untracked_conflicts
+        check_untracked_conflicts,
+        restore_working_directory
     )
 
     if not Path(".mygit").is_dir():
@@ -933,11 +929,52 @@ def start_merge(branch_name):
             "message": "Already up to date."
         }
 
-    # Fast-forward support will be added separately
+    # Fast-forward: the current branch is directly behind the target.
+    # Restore the target snapshot, then move only the current branch ref.
     if base_commit == ours_commit:
-        raise ValueError(
-            "Fast-forward merge is not supported yet."
+        temporary_reference = ours_path.with_name(
+            ours_path.name + ".tmp"
         )
+
+        if temporary_reference.exists():
+            raise ValueError(
+                "Cannot fast-forward: temporary branch reference already exists"
+            )
+
+        # Restore the target files and index before moving the branch pointer.
+        restore_working_directory(theirs_commit)
+
+        try:
+            temporary_reference.write_text(
+                theirs_commit + "\n",
+                encoding="ascii"
+            )
+            temporary_reference.replace(ours_path)
+
+        except Exception:
+            # Restore the original checkout if the reference update fails.
+            try:
+                restore_working_directory(ours_commit)
+
+                if temporary_reference.exists():
+                    temporary_reference.unlink()
+
+            except Exception as rollback_error:
+                raise RuntimeError(
+                    "Fast-forward failed and rollback was incomplete"
+                ) from rollback_error
+
+            raise
+
+        finally:
+            if temporary_reference.exists():
+                temporary_reference.unlink()
+
+        return {
+            "status": "fast-forward",
+            "message": "Fast-forward merge completed successfully.",
+            "conflicts": []
+        }
 
     # Compare all three commit snapshots
     comparison = compare_commit_snapshots(
