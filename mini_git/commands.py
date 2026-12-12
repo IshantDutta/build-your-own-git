@@ -16,8 +16,10 @@ from mini_git.branches import (
 
 from mini_git.merge import (
     start_merge,
-    continue_merge
+    continue_merge,
+    abort_merge
 )
+
 
 
 def execute_command(command, arguments=None):
@@ -188,57 +190,65 @@ def execute_command(command, arguments=None):
             print(f"Error: {error}")
 
     # Merge branches
+   
+    # Manage merge operations
     elif command == "merge":
 
         if not arguments:
             print("Usage:")
-            print("python main.py merge <branch-name>")
-            print("python main.py merge <branch-name> -m <message>")
-            print("python main.py merge --continue [-m <message>]")
+            print("python main.py merge --continue")
+            print("python main.py merge --abort")
             return
 
-        message = "Merge commit"
+        # Abort an unfinished merge
+        if arguments[0] == "--abort":
 
-        # Parse merge arguments
-        if arguments[0] == "--continue":
-            merge_mode = "continue"
-            i = 1
-
-        else:
-            merge_mode = "start"
-            branch_name = arguments[0]
-            i = 1
-
-        while i < len(arguments):
-
-            if arguments[i] in ("-m", "--message"):
-
-                if i + 1 >= len(arguments):
-                    print("Error: Please provide a merge commit message.")
-                    return
-
-                message = arguments[i + 1]
-                i += 2
-
-            else:
-                print(f"Error: Unknown merge argument: {arguments[i]}")
+            if len(arguments) != 1:
+                print("Usage: python main.py merge --abort")
                 return
 
-        # Read saved author information
-        author_name = get_config("user.name")
-        author_email = get_config("user.email")
+            try:
+                result = abort_merge()
+                print(result["message"])
 
-        if not author_name or not author_email:
-            print("Error: Configure your name and email first.")
-            print('Use: python main.py config user.name "Your Name"')
-            print('Use: python main.py config user.email "you@example.com"')
+            except (ValueError, FileNotFoundError, RuntimeError) as error:
+                print(f"Error: {error}")
+
             return
 
-        try:
+        # Continue an unfinished merge
+        if arguments[0] == "--continue":
 
-            # Continue an unfinished merge
-            if merge_mode == "continue":
+            message = "Merge commit"
 
+            i = 1
+
+            while i < len(arguments):
+
+                if arguments[i] in ("-m", "--message"):
+
+                    if i + 1 >= len(arguments):
+                        print("Error: Please provide a merge commit message.")
+                        return
+
+                    message = arguments[i + 1]
+                    i += 2
+
+                else:
+                    print(f"Error: Unknown merge argument: {arguments[i]}")
+                    return
+
+            # Use saved author information
+            author_name = get_config("user.name")
+            author_email = get_config("user.email")
+
+            if not author_name or not author_email:
+                print("Error: Configure your name and email first.")
+                print('Use: python main.py config user.name "Your Name"')
+                print('Use: python main.py config user.email "you@example.com"')
+                return
+
+            try:
                 commit_hash = continue_merge(
                     author_name,
                     author_email,
@@ -248,52 +258,46 @@ def execute_command(command, arguments=None):
                 print("Merge completed successfully.")
                 print(f"Merge commit: {commit_hash}")
 
-            # Start merging another branch
-            else:
+            except (ValueError, FileNotFoundError, RuntimeError) as error:
+                print(f"Error: {error}")
 
+            return
+
+        # Start a merge with another branch
+        if len(arguments) == 1:
+            branch_name = arguments[0]
+
+            try:
                 result = start_merge(branch_name)
 
-                status = result["status"]
+                print(result["message"])
 
-                if status == "up-to-date":
+                for conflict in result.get("conflicts", []):
+                    print(f"Conflict: {conflict}")
 
-                    print(result["message"])
-
-                elif status == "fast-forward":
-
-                    print(result["message"])
-
-                elif status == "merged":
-
-                    # No conflicts: finish the merge commit automatically
-                    commit_hash = continue_merge(
-                        author_name,
-                        author_email,
-                        message
-                    )
-
-                    print("Merge completed successfully.")
-                    print(f"Merge commit: {commit_hash}")
-
-                elif status == "conflicts":
-
-                    print("Merge started, but conflicts were found.")
-
-                    for filename in result["conflicts"]:
-                        print(f"Conflict: {filename}")
-
-                    print("\nResolve the conflicts manually.")
+                if result.get("status") == "conflicts":
+                    print()
+                    print("Resolve the conflicts manually.")
                     print("Then stage the resolved files using:")
                     print("python main.py add <filename>")
-
-                    print("\nFinally, complete the merge using:")
+                    print()
+                    print("Finally, complete the merge using:")
                     print("python main.py merge --continue")
 
-                else:
-                    print(f"Unknown merge status: {status}")
+            except (ValueError, FileNotFoundError, RuntimeError) as error:
+                print(f"Error: {error}")
 
-        except (ValueError, FileNotFoundError, RuntimeError) as error:
-            print(f"Error: {error}")
+                return
 
-    else:
-        print(f"Unknown command: {command}")
+        
+    
+
+        print("Usage:")
+        print("python main.py merge <branch-name>")
+        print("python main.py merge --continue")
+        print("python main.py merge --abort")
+
+
+
+
+
