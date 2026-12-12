@@ -1,4 +1,5 @@
 import json
+import re
 
 
 from collections import deque
@@ -830,6 +831,122 @@ def continue_merge(author_name, author_email, message="Merge commit"):
     return commit_hash
 
 
+def abort_merge():
+    """
+    Cancel an unfinished merge and restore the original checkout.
+
+    The current branch must still point to the commit
+    that was checked out when the merge started.
+    """
+
+    if not Path(".mygit").is_dir():
+        raise FileNotFoundError("Not a Mini Git repository")
+
+    # Read the saved merge information
+    state = read_merge_state()
+    ours_commit = state["ours"]
+    theirs_commit = state["theirs"]
+    base_commit = state["base"]
+
+    # Verify that HEAD still points to the original branch
+    head_path = Path(".mygit/HEAD")
+
+    head_content = head_path.read_text(
+        encoding="utf-8"
+    ).strip()
+
+    if not head_content.startswith("ref: "):
+        raise ValueError("Detached HEAD is not supported")
+
+    branch_reference = head_content[5:]
+    branch_path = Path(".mygit") / branch_reference
+
+    if (
+        Path(branch_reference).is_absolute()
+        or ".." in Path(branch_reference).parts
+    ):
+        raise ValueError("Invalid branch reference")
+
+    if not branch_path.is_file():
+        raise ValueError("Current branch reference is missing")
+
+    current_commit = branch_path.read_text(
+        encoding="ascii"
+    ).strip()
+
+    if current_commit != ours_commit:
+        raise ValueError(
+            "Cannot abort merge: current branch has changed"
+        )
+
+    # Get the original committed files
+    original_files = get_commit_files(ours_commit)
+
+    # Find files that were in conflict
+    comparison = compare_commit_snapshots(
+        base_commit,
+        ours_commit,
+        theirs_commit
+    )
+
+    conflicts = [
+        file_path
+        for file_path, changes in comparison.items()
+        if merge_file_changes(
+            changes["base"],
+            changes["ours"],
+            changes["theirs"]
+        )["status"] == "conflict"
+    ]
+
+    # Restore the original working directory and staging index
+    from mini_git.checkout import restore_working_directory
+
+    restore_working_directory(ours_commit)
+
+    # Remove conflict-created files that did not exist originally.
+    # These files may not have been present in the staging index.
+    for file_path in conflicts:
+
+        if file_path in original_files:
+            continue
+
+        path = Path(file_path)
+
+        if path.is_symlink():
+            raise ValueError(
+                f"Cannot remove conflict file through symbolic link: "
+                f"{file_path}"
+            )
+
+        parent = path.parent
+
+        while parent != Path("."):
+            if parent.is_symlink():
+                raise ValueError(
+                    f"Cannot remove conflict file through symbolic link: "
+                    f"{parent}"
+                )
+            parent = parent.parent
+
+        if path.exists():
+            if not path.is_file():
+                raise ValueError(
+                    f"Cannot remove conflict path: {file_path}"
+                )
+
+            path.unlink()
+
+    # Remove merge state only after restoration succeeds
+    clear_merge_state()
+
+    return {
+        "status": "aborted",
+        "message": "Merge aborted successfully."
+    }
+
+
+
 def start_merge(branch_name):
     """
     Start merging another branch into the current branch.
@@ -839,8 +956,7 @@ def start_merge(branch_name):
     Saves merge information for later continuation.
     """
 
-    import re
-
+    
     from mini_git.checkout import (
         check_staging_area_clean,
         check_unstaged_changes,
