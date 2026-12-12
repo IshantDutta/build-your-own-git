@@ -13,7 +13,11 @@ from mini_git.branches import (
     create_branch,
     switch_branch
 )
-from mini_git.merge import continue_merge
+
+from mini_git.merge import (
+    start_merge,
+    continue_merge
+)
 
 
 def execute_command(command, arguments=None):
@@ -183,20 +187,27 @@ def execute_command(command, arguments=None):
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
-    # Continue an unfinished merge
+    # Merge branches
     elif command == "merge":
 
         if not arguments:
-            print("Usage: python main.py merge --continue")
-            return
-
-        if arguments[0] != "--continue":
-            print("Usage: python main.py merge --continue")
+            print("Usage:")
+            print("python main.py merge <branch-name>")
+            print("python main.py merge <branch-name> -m <message>")
+            print("python main.py merge --continue [-m <message>]")
             return
 
         message = "Merge commit"
 
-        i = 1
+        # Parse merge arguments
+        if arguments[0] == "--continue":
+            merge_mode = "continue"
+            i = 1
+
+        else:
+            merge_mode = "start"
+            branch_name = arguments[0]
+            i = 1
 
         while i < len(arguments):
 
@@ -213,7 +224,7 @@ def execute_command(command, arguments=None):
                 print(f"Error: Unknown merge argument: {arguments[i]}")
                 return
 
-        # Use saved author information
+        # Read saved author information
         author_name = get_config("user.name")
         author_email = get_config("user.email")
 
@@ -224,14 +235,62 @@ def execute_command(command, arguments=None):
             return
 
         try:
-            commit_hash = continue_merge(
-                author_name,
-                author_email,
-                message
-            )
 
-            print("Merge completed successfully.")
-            print(f"Merge commit: {commit_hash}")
+            # Continue an unfinished merge
+            if merge_mode == "continue":
+
+                commit_hash = continue_merge(
+                    author_name,
+                    author_email,
+                    message
+                )
+
+                print("Merge completed successfully.")
+                print(f"Merge commit: {commit_hash}")
+
+            # Start merging another branch
+            else:
+
+                result = start_merge(branch_name)
+
+                status = result["status"]
+
+                if status == "up-to-date":
+
+                    print(result["message"])
+
+                elif status == "fast-forward":
+
+                    print(result["message"])
+
+                elif status == "merged":
+
+                    # No conflicts: finish the merge commit automatically
+                    commit_hash = continue_merge(
+                        author_name,
+                        author_email,
+                        message
+                    )
+
+                    print("Merge completed successfully.")
+                    print(f"Merge commit: {commit_hash}")
+
+                elif status == "conflicts":
+
+                    print("Merge started, but conflicts were found.")
+
+                    for filename in result["conflicts"]:
+                        print(f"Conflict: {filename}")
+
+                    print("\nResolve the conflicts manually.")
+                    print("Then stage the resolved files using:")
+                    print("python main.py add <filename>")
+
+                    print("\nFinally, complete the merge using:")
+                    print("python main.py merge --continue")
+
+                else:
+                    print(f"Unknown merge status: {status}")
 
         except (ValueError, FileNotFoundError, RuntimeError) as error:
             print(f"Error: {error}")
