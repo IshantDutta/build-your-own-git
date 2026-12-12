@@ -11,6 +11,7 @@ from mini_git.index import load_index, save_index
 from mini_git.objects import git_object_hash
 from mini_git.merge import continue_merge
 from mini_git.merge import start_merge
+from mini_git.merge import abort_merge
 
 from mini_git.merge import (
     write_merge_state,
@@ -867,3 +868,148 @@ def test_start_merge_detects_conflicts(
     assert state["ours"] == main
     assert state["theirs"] == feature
     assert state["base"] == initial
+
+
+# -----------------------------------------
+# Merge abort tests
+# -----------------------------------------
+
+def test_abort_merge_restores_original_state(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Create a conflicting change on main
+    Path("hello.txt").write_text("Main conflicting content")
+    add_file("hello.txt")
+
+    main = create_commit(
+        "Conflicting main change",
+        "Test User",
+        "test@example.com"
+    )
+
+    original_index = load_index()
+
+    # Start the merge
+    result = start_merge("feature")
+
+    assert result["status"] == "conflicts"
+    assert Path(".mygit/MERGE_STATE").exists()
+
+    # Abort the merge
+    result = abort_merge()
+
+    assert result["status"] == "aborted"
+
+    # Original working-tree contents must be restored
+    assert Path("hello.txt").read_text() == "Main conflicting content"
+    assert Path("main.txt").read_text() == "Main content"
+
+    # Original index must be restored
+    assert load_index() == original_index
+
+    # Current branch must remain at the original commit
+    branch_path = Path(".mygit/refs/heads/main")
+    assert branch_path.read_text().strip() == main
+
+    # Merge state must be removed
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+
+def test_abort_merge_restores_conflicting_added_file(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    # Create the initial commit
+    Path("hello.txt").write_text("Initial content")
+    add_file("hello.txt")
+
+    initial = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Create feature branch and add a new file
+    create_branch("feature")
+    switch_branch("feature")
+
+    Path("new.txt").write_text("Feature version")
+    add_file("new.txt")
+
+    feature = create_commit(
+        "Add feature file",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Return to main and add a different version
+    switch_branch("main")
+
+    Path("new.txt").write_text("Main version")
+    add_file("new.txt")
+
+    main = create_commit(
+        "Add main file",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Start a merge that conflicts on new.txt
+    result = start_merge("feature")
+
+    assert result["status"] == "conflicts"
+    assert Path("new.txt").exists()
+
+    # Abort must remove the file because it did not exist
+    # in the original main commit.
+    abort_merge()
+
+    assert Path("new.txt").exists()
+    assert Path("new.txt").read_text() == "Main version"
+    assert Path("hello.txt").read_text() == "Initial content"
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+    branch_path = Path(".mygit/refs/heads/main")
+    assert branch_path.read_text().strip() == main
+
+
+def test_abort_merge_rejects_missing_merge_state(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    with pytest.raises(
+        FileNotFoundError,
+        match="No merge is currently in progress"
+    ):
+        abort_merge()
+
+
+def test_abort_merge_rejects_changed_branch(
+    tmp_path, monkeypatch
+):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    write_merge_state(main, feature, initial)
+
+    # Change the branch reference unexpectedly
+    branch_path = Path(".mygit/refs/heads/main")
+    branch_path.write_text(initial + "\n")
+
+    with pytest.raises(
+        ValueError,
+        match="current branch has changed"
+    ):
+        abort_merge()
+
+    # Merge state must remain available
+    assert Path(".mygit/MERGE_STATE").exists()
