@@ -12,6 +12,8 @@ from mini_git.objects import git_object_hash
 from mini_git.merge import continue_merge
 from mini_git.merge import start_merge
 from mini_git.merge import abort_merge
+from mini_git.merge import abort_merge
+
 
 from mini_git.merge import (
     write_merge_state,
@@ -1013,3 +1015,106 @@ def test_abort_merge_rejects_changed_branch(
 
     # Merge state must remain available
     assert Path(".mygit/MERGE_STATE").exists()
+
+
+def test_abort_merge_restores_original_state(tmp_path, monkeypatch):
+    initial, feature, main = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Create a conflicting change on main
+    Path("hello.txt").write_text("Main conflicting content")
+    add_file("hello.txt")
+
+    main = create_commit(
+        "Conflicting main change",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Start the conflicting merge
+    result = start_merge("feature")
+
+    assert result["status"] == "conflicts"
+    assert Path(".mygit/MERGE_STATE").exists()
+
+    # Abort the merge
+    result = abort_merge()
+
+    assert result["status"] == "aborted"
+
+    # Verify original working-tree content
+    assert Path("hello.txt").read_text() == "Main conflicting content"
+
+    # Verify original staging index
+    index = load_index()
+    expected_hash = git_object_hash(
+        b"Main conflicting content",
+        "blob"
+    )
+
+    assert index["hello.txt"]["object_hash"] == expected_hash
+
+    # Verify branch reference was not changed
+    branch_path = Path(".mygit/refs/heads/main")
+    assert branch_path.read_text().strip() == main
+
+    # Verify merge state was removed
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+
+
+def test_start_merge_performs_fast_forward(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    # Create the initial commit on main
+    Path("hello.txt").write_text("Initial content")
+    add_file("hello.txt")
+
+    initial_commit = create_commit(
+        "Initial commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Create feature from the initial commit
+    create_branch("feature")
+    switch_branch("feature")
+
+    # Add a new file and commit it on feature
+    Path("feature.txt").write_text("Feature content")
+    add_file("feature.txt")
+
+    feature_commit = create_commit(
+        "Add feature file",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Return to main, which is now behind feature
+    switch_branch("main")
+
+    # Perform fast-forward merge
+    result = start_merge("feature")
+
+    assert result["status"] == "fast-forward"
+
+    # Verify main now points to the feature commit
+    main_ref = Path(".mygit/refs/heads/main")
+    assert main_ref.read_text().strip() == feature_commit
+
+    # Verify working-tree restoration
+    assert Path("hello.txt").read_text() == "Initial content"
+    assert Path("feature.txt").read_text() == "Feature content"
+
+    # Verify the index contains the new file
+    index = load_index()
+    expected_hash = git_object_hash(b"Feature content", "blob")
+    assert index["feature.txt"]["object_hash"] == expected_hash
+
+    # Fast-forward should not create an unfinished merge
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+    # The original commit remains the parent of the feature commit
+    assert get_commit_parents(feature_commit) == [initial_commit]
