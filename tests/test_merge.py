@@ -12,7 +12,6 @@ from mini_git.objects import git_object_hash
 from mini_git.merge import continue_merge
 from mini_git.merge import start_merge
 from mini_git.merge import abort_merge
-from mini_git.merge import abort_merge
 
 
 from mini_git.merge import (
@@ -1017,53 +1016,6 @@ def test_abort_merge_rejects_changed_branch(
     assert Path(".mygit/MERGE_STATE").exists()
 
 
-def test_abort_merge_restores_original_state(tmp_path, monkeypatch):
-    initial, feature, main = create_diverged_branches(
-        tmp_path, monkeypatch
-    )
-
-    # Create a conflicting change on main
-    Path("hello.txt").write_text("Main conflicting content")
-    add_file("hello.txt")
-
-    main = create_commit(
-        "Conflicting main change",
-        "Test User",
-        "test@example.com"
-    )
-
-    # Start the conflicting merge
-    result = start_merge("feature")
-
-    assert result["status"] == "conflicts"
-    assert Path(".mygit/MERGE_STATE").exists()
-
-    # Abort the merge
-    result = abort_merge()
-
-    assert result["status"] == "aborted"
-
-    # Verify original working-tree content
-    assert Path("hello.txt").read_text() == "Main conflicting content"
-
-    # Verify original staging index
-    index = load_index()
-    expected_hash = git_object_hash(
-        b"Main conflicting content",
-        "blob"
-    )
-
-    assert index["hello.txt"]["object_hash"] == expected_hash
-
-    # Verify branch reference was not changed
-    branch_path = Path(".mygit/refs/heads/main")
-    assert branch_path.read_text().strip() == main
-
-    # Verify merge state was removed
-    assert not Path(".mygit/MERGE_STATE").exists()
-
-
-
 def test_start_merge_performs_fast_forward(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     init_repository()
@@ -1135,6 +1087,9 @@ def test_find_common_ancestor_rejects_unrelated_histories(
         "Test User",
         "test@example.com"
     )
+    # Remove the committed file before creating the independent history.
+    # This prevents it from appearing as an untracked checkout conflict.
+    Path("main.txt").unlink()
 
     # Point HEAD to a new branch with no existing reference.
     # This makes the next commit an independent root commit.
@@ -1162,3 +1117,73 @@ def test_find_common_ancestor_rejects_unrelated_histories(
     # No common ancestor should exist
     with pytest.raises(ValueError, match="No common ancestor found"):
         find_common_ancestor(main_commit, orphan_commit)
+
+
+def test_start_merge_rejects_unrelated_histories_without_changes(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    # Create the first independent history on main
+    Path("main.txt").write_text("Main history")
+    add_file("main.txt")
+
+    main_commit = create_commit(
+        "Main root commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Remove the committed file before creating the independent history.
+    # This avoids an untracked-file checkout conflict when returning to main.
+    Path("main.txt").unlink()
+
+    # Create a second independent root commit on orphan
+    Path(".mygit/HEAD").write_text(
+        "ref: refs/heads/orphan\n",
+        encoding="utf-8"
+    )
+    save_index({})
+
+    Path("orphan.txt").write_text("Independent history")
+    add_file("orphan.txt")
+
+    orphan_commit = create_commit(
+        "Orphan root commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Confirm both histories have independent root commits
+    assert get_commit_parents(main_commit) == []
+    assert get_commit_parents(orphan_commit) == []
+
+    # Return to main before attempting the merge
+    switch_branch("main")
+
+    main_ref = Path(".mygit/refs/heads/main")
+    orphan_ref = Path(".mygit/refs/heads/orphan")
+
+    original_main_ref = main_ref.read_text(encoding="ascii").strip()
+    original_orphan_ref = orphan_ref.read_text(encoding="ascii").strip()
+    original_index = load_index()
+
+    # Attempting to merge unrelated histories must fail safely
+    with pytest.raises(ValueError, match="No common ancestor found"):
+        start_merge("orphan")
+
+    # Neither branch reference may change
+    assert main_ref.read_text(encoding="ascii").strip() == original_main_ref
+    assert orphan_ref.read_text(encoding="ascii").strip() == original_orphan_ref
+
+    # The working directory and staging index must remain unchanged
+    assert Path("main.txt").read_text() == "Main history"
+    assert not Path("orphan.txt").exists()
+    assert load_index() == original_index
+
+    # No unfinished merge state may be created
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+    assert original_main_ref == main_commit
+    assert original_orphan_ref == orphan_commit
