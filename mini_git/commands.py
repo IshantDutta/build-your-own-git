@@ -21,7 +21,6 @@ from mini_git.merge import (
 )
 
 
-
 def execute_command(command, arguments=None):
 
     if arguments is None:
@@ -189,13 +188,12 @@ def execute_command(command, arguments=None):
         except (ValueError, FileNotFoundError) as error:
             print(f"Error: {error}")
 
-    # Merge branches
-   
     # Manage merge operations
     elif command == "merge":
 
         if not arguments:
             print("Usage:")
+            print("python main.py merge <branch-name>")
             print("python main.py merge --continue")
             print("python main.py merge --abort")
             return
@@ -265,6 +263,7 @@ def execute_command(command, arguments=None):
 
         # Start a merge with another branch
         if len(arguments) == 1:
+
             branch_name = arguments[0]
 
             try:
@@ -287,17 +286,29 @@ def execute_command(command, arguments=None):
             except (ValueError, FileNotFoundError, RuntimeError) as error:
                 print(f"Error: {error}")
 
-                return
+            return
 
-        
-    
+
+                # Start a merge with another branch
+        if len(arguments) == 1:
+
+            branch_name = arguments[0]
+
+            try:
+                result = start_merge(branch_name)
+
+                print(result["message"])
+
+                # Display conflicting files, if any
+                for filename in result.get("conflicts", []):
+                    print(f"Conflict: {filename}")
+
+            except (ValueError, FileNotFoundError, RuntimeError) as error:
+                print(f"Error: {error}")
+
+            return
 
         print("Usage:")
         print("python main.py merge <branch-name>")
         print("python main.py merge --continue")
         print("python main.py merge --abort")
-
-
-
-
-
