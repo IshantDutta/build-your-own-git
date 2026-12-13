@@ -1118,3 +1118,47 @@ def test_start_merge_performs_fast_forward(tmp_path, monkeypatch):
 
     # The original commit remains the parent of the feature commit
     assert get_commit_parents(feature_commit) == [initial_commit]
+
+
+def test_find_common_ancestor_rejects_unrelated_histories(
+    tmp_path, monkeypatch
+):
+    monkeypatch.chdir(tmp_path)
+    init_repository()
+
+    # Create the first independent root commit on main
+    Path("main.txt").write_text("Main history")
+    add_file("main.txt")
+
+    main_commit = create_commit(
+        "Main root commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Point HEAD to a new branch with no existing reference.
+    # This makes the next commit an independent root commit.
+    Path(".mygit/HEAD").write_text(
+        "ref: refs/heads/orphan\n",
+        encoding="utf-8"
+    )
+
+    # Start with an empty staging index
+    save_index({})
+
+    Path("orphan.txt").write_text("Independent history")
+    add_file("orphan.txt")
+
+    orphan_commit = create_commit(
+        "Orphan root commit",
+        "Test User",
+        "test@example.com"
+    )
+
+    # Confirm both commits have no parents
+    assert get_commit_parents(main_commit) == []
+    assert get_commit_parents(orphan_commit) == []
+
+    # No common ancestor should exist
+    with pytest.raises(ValueError, match="No common ancestor found"):
+        find_common_ancestor(main_commit, orphan_commit)
