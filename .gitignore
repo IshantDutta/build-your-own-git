@@ -14,3 +14,7 @@ venv/
 .vscode/
 .DS_Store
 Thumbs.db
+
+#.exe files for C
+*.exe
+*.o 
