@@ -5,28 +5,17 @@ import zlib
 
 from pathlib import Path
 from dataclasses import dataclass
+from mini_git.c_hash import sha1_digest, sha1_hex
 
 def sha1_hash(data: bytes) -> str:
     """
-    Generate a SHA-1 hash for the given data.
-
-    Args:
-        data: Content in bytes.
-
-    Returns:
-        A 40-character hexadecimal SHA-1 hash.
+    Generate a SHA-1 hash using the C backend when available.
     """
 
-    # Ensure that the input is in bytes
     if not isinstance(data, bytes):
         raise TypeError("SHA-1 input must be bytes")
 
-    # Generate the SHA-1 hash
-    hash_object = hashlib.sha1(data)
-
-    # Convert the digest into hexadecimal representation
-    return hash_object.hexdigest()
-
+    return sha1_hex(data)
 
 def git_object_hash(data: bytes, object_type: str = "blob") -> str:
     """
@@ -303,7 +292,7 @@ def store_tree(entries: list[TreeEntry]) -> str:
     full_object = header + tree_data
 
     # Step 4: Calculate SHA-1
-    object_hash = hashlib.sha1(full_object).hexdigest()
+    object_hash = sha1_hash(full_object)
 
     # Step 5: Compress the complete object
     compressed_object = zlib.compress(full_object)
@@ -359,7 +348,7 @@ def read_tree(object_hash: str) -> bytes:
     full_object = zlib.decompress(compressed_object)
 
     # Verify SHA-1 integrity
-    calculated_hash = hashlib.sha1(full_object).hexdigest()
+    calculated_hash = sha1_hash(full_object)
 
     if calculated_hash != object_hash:
         raise ValueError("Object hash verification failed")
