@@ -18,6 +18,7 @@ _DLL_DIRECTORY = None
 _C_LIBRARY = None
 
 
+
 def _load_c_library():
     """Load the Mini Git C library on Windows."""
 
@@ -33,10 +34,17 @@ def _load_c_library():
         return None
 
     try:
-        # Keep this handle alive while the DLL is in use.
-        _DLL_DIRECTORY = os.add_dll_directory(
-            r"C:\msys64\ucrt64\bin"
-        )
+        # Allow developers to specify their own native runtime directory.
+        runtime_dir = os.environ.get("MINI_GIT_RUNTIME_DIR")
+
+        if runtime_dir:
+            runtime_path = Path(runtime_dir).expanduser()
+
+            if not runtime_path.is_dir():
+                return None
+
+            # Keep the directory handle alive while the DLL is in use.
+            _DLL_DIRECTORY = os.add_dll_directory(str(runtime_path))
 
         library = ctypes.CDLL(str(dll_path))
 
