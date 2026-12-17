@@ -5,8 +5,7 @@ from pathlib import Path
 from datetime import datetime
 
 from mini_git.index import load_index
-from mini_git.objects import TreeEntry, store_tree
-
+from mini_git.objects import TreeEntry, store_tree, sha1_hash
 
 # Location of our Mini Git repository
 REPO_DIR = Path(".mygit")
@@ -102,7 +101,7 @@ def store_commit_object(content):
     full_object = header + content
 
     # Calculate SHA-1
-    commit_hash = hashlib.sha1(full_object).hexdigest()
+    commit_hash = sha1_hash(full_object)
 
     # Compress the object
     compressed_object = zlib.compress(full_object)
