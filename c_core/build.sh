@@ -8,6 +8,21 @@ INCLUDE="-I c_core/include"
 
 echo "Building Mini Git C core..."
 
+
+echo "Building Mini Git C shared library..."
+
+$CC $CFLAGS $INCLUDE \
+    -shared \
+    c_core/src/buffer.c \
+    c_core/src/object.c \
+    c_core/src/object_store.c \
+    c_core/src/sha1.c \
+    -lz \
+    -o c_core/mini_git_core.dll
+
+echo "Mini Git C shared library built successfully."
+
+
 $CC $CFLAGS $INCLUDE \
     c_core/tests/test_buffer.c \
     c_core/src/buffer.c \
