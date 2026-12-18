@@ -1,29 +1,50 @@
 # Build Your Own Git
 
-A small, educational Git-inspired version-control system written in Python. The project explores how Git stores content, builds snapshots, records commits, and manages branch references.
+A miniature, Git-inspired version-control system built in Python, with a C core for selected low-level operations.
 
-> **Status:** Actively developed. Some areas, including the C core and merge workflow integration, are still works in progress.
+The goal of this project is to understand how Git works internally by implementing its fundamental concepts: content-addressed object storage, staging, snapshots, commits, branches, checkout, and merging.
 
-## What is implemented
+> **Status:** Core implementation and automated testing completed. This is an educational project, not a replacement for Git.
 
-- **Repository initialization:** Creates a `.mygit` directory with object storage, branch references, `HEAD`, and repository configuration.
-- **Configuration:** Stores and reads user name and email for commit metadata.
-- **Staging:** Adds individual files to a JSON-based index and stores their content as blob objects.
-- **Git-style object storage:** Builds SHA-1 object IDs, writes compressed objects, and validates object hashes and sizes when reading.
-- **Trees and snapshots:** Serializes and deserializes tree entries and builds directory trees from staged content.
-- **Commits and history:** Creates commit objects, links parent commits, updates the current branch reference, and reads commit history.
-- **Branches and checkout:** Includes branch listing/creation, branch switching, and checkout-related functionality.
-- **Merge analysis:** Contains helper functions for finding common ancestors, comparing snapshots, and identifying file-level conflicts. The merge workflow is not yet exposed as a complete CLI command.
+## Features
 
-## Project structure
+- **Repository initialization:** Creates a `.mygit` directory with object storage, references, `HEAD`, and configuration.
+- **Configuration:** Stores and retrieves user identity for commit metadata.
+- **Blob objects:** Stores file contents using Git-style object headers, SHA-1 identifiers, and zlib compression.
+- **Tree objects:** Serializes directory structures and builds snapshots from staged files.
+- **Staging:** Tracks file changes through an index.
+- **Commits and history:** Creates commits, links parent commits, updates branch references, and displays commit history.
+- **Branches:** Supports branch creation, listing, and switching.
+- **Checkout:** Restores tracked files from repository snapshots, with safety checks for uncommitted changes.
+- **Merge:** Supports fast-forward and three-way merges, conflict detection, conflict resolution workflow, merge continuation, and merge abortion.
+- **C core:** Implements buffer management, SHA-1 hashing, Git-style object hashing, and compressed blob storage.
+- **Python-C integration:** Uses the C SHA-1 backend when available and falls back to Python's `hashlib` implementation when it is unavailable.
+
+## Technology Stack
+
+- Python
+- C (C11)
+- SHA-1
+- zlib
+- `ctypes` for Python-C integration
+- `pytest` for automated testing
+- GCC / MSYS2 UCRT64 for the Windows C build environment
+
+## Project Structure
 
 ```text
 build-your-own-git/
-├── main.py
+├── c_core/
+│   ├── include/
+│   ├── src/
+│   ├── tests/
+│   ├── build.sh
+│   └── test.sh
 ├── mini_git/
 │   ├── repository.py
 │   ├── commands.py
 │   ├── objects.py
+│   ├── c_hash.py
 │   ├── index.py
 │   ├── commits.py
 │   ├── history.py
@@ -32,41 +53,59 @@ build-your-own-git/
 │   └── merge.py
 ├── tests/
 ├── docs/
-└── c_core/
+├── main.py
+├── README.md
+└── requirements.txt
 ```
 
-## Run locally
+## Getting Started
 
-Use Python 3.10 or later.
-
-1. Clone the repository:
+### 1. Clone the repository
 
 ```bash
 git clone https://github.com/IshantDutta/build-your-own-git.git
 cd build-your-own-git
 ```
 
-2. Initialize a Mini Git repository in the project directory you want to version:
+### 2. Create and activate a virtual environment
+
+```bash
+python -m venv .venv
+```
+
+Windows PowerShell:
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+### 3. Install dependencies
+
+```bash
+python -m pip install pytest
+```
+
+### 4. Initialize a repository
 
 ```bash
 python main.py init
 ```
 
-3. Configure commit identity:
+### 5. Configure your identity
 
 ```bash
 python main.py config user.name "Your Name"
 python main.py config user.email "you@example.com"
 ```
 
-4. Stage a file and create a commit:
+### 6. Stage and commit files
 
 ```bash
 python main.py add path/to/file.txt
-python main.py commit -m "Add first file"
+python main.py commit -m "Initial commit"
 ```
 
-5. Inspect history and branches:
+### 7. Explore history and branches
 
 ```bash
 python main.py log
@@ -75,35 +114,71 @@ python main.py branch feature/example
 python main.py checkout feature/example
 ```
 
-Run commands from the working directory that you want the `.mygit` repository to manage. The current `add` command stages individual files; directory staging is not yet supported.
+Run Mini Git commands from the working directory you want the `.mygit` repository to manage.
 
-## Tests
+## Merge Workflow
 
-The `tests/` directory contains tests for object handling, repositories, staging index, commits, history, branches, checkout, and merge-related helpers.
-
-Run the test suite with:
+The implementation includes fast-forward and three-way merge functionality.
 
 ```bash
-python -m pytest
+python main.py merge feature/example
 ```
 
-## Concepts explored
+When conflicts occur, resolve the affected files and stage the resolutions before continuing:
 
-- SHA-1 content addressing
-- Git object headers and compressed object storage
+```bash
+python main.py add path/to/resolved-file.txt
+python main.py merge --continue
+```
+
+To cancel an in-progress merge:
+
+```bash
+python main.py merge --abort
+```
+
+## Running Tests
+
+### Python tests
+
+```bash
+python -m pytest -q .\tests
+```
+
+### C tests
+
+Build and run the C test suite using the MSYS2 UCRT64 terminal:
+
+```bash
+bash c_core/build.sh
+bash c_core/test.sh
+```
+
+The C build requires GCC and zlib. The Python implementation can fall back to `hashlib` when the native C library is unavailable.
+
+## Concepts Explored
+
+- Content-addressed storage
+- SHA-1 hashing
+- Git object format
 - Blob, tree, and commit objects
-- Staging indexes and snapshots
-- Parent-linked commit history
-- Branch references and checkout
-- Common-ancestor search and three-way file comparison
+- zlib compression
+- Staging indexes
+- Snapshot creation and restoration
+- Commit history and parent references
+- Branch management
+- Fast-forward and three-way merging
+- Merge conflict handling
+- Python-C interoperability
 
 ## Author
 
 **Ishant Chandra Dutta**
 
 - GitHub: [@IshantDutta](https://github.com/IshantDutta)
-- Profile: [GitHub profile](https://github.com/IshantDutta/IshantDutta)
+- Profile: [GitHub Profile](https://github.com/IshantDutta/IshantDutta)
+- Project: [Build Your Own Git](https://github.com/IshantDutta/build-your-own-git)
 
 ---
 
-This project is for learning and experimentation. It is not intended to replace Git or be used as a production version-control system.
+This project was created for learning and experimentation. It is not intended to replace Git or serve as a production version-control system.
