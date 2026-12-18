@@ -312,3 +312,7 @@ def execute_command(command, arguments=None):
         print("python main.py merge <branch-name>")
         print("python main.py merge --continue")
         print("python main.py merge --abort")
+    # Handle unsupported commands
+    else:
+        print(f"Error: Unknown command '{command}'.")
+        print("Run 'python main.py --help' to see available commands.")
