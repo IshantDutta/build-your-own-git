@@ -116,6 +116,46 @@ python main.py checkout feature/example
 
 Run Mini Git commands from the working directory you want the `.mygit` repository to manage.
 
+
+### Optional: Build the C backend (Windows)
+
+The Python implementation works without the C backend using Python's
+built-in hashlib implementation.
+
+To build the native C backend:
+
+1. Install MSYS2 and the UCRT64 GCC toolchain.
+2. Open the MSYS2 UCRT64 terminal.
+3. Install the zlib development package if it is not already installed:
+
+```bash
+pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib
+```
+
+4. Navigate to the cloned project and build:
+
+```bash
+bash c_core/build.sh
+bash c_core/test.sh
+```
+
+5. In Windows PowerShell, configure the MSYS2 runtime directory:
+
+```powershell
+$env:MINI_GIT_RUNTIME_DIR = "C:\msys64\ucrt64\bin"
+```
+
+6. Verify that the C backend loaded:
+
+```powershell
+python -c "from mini_git.c_hash import using_c_backend; print('C backend active:', using_c_backend())"
+```
+
+This environment variable applies to the current PowerShell session.
+If the C backend is unavailable, Mini Git automatically falls back to
+Python hashlib.
+
+
 ## Merge Workflow
 
 The implementation includes fast-forward and three-way merge functionality.

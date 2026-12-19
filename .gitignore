@@ -1,3 +1,4 @@
+
 # Python caches
 __pycache__/
 *.py[cod]
@@ -7,7 +8,7 @@ __pycache__/
 .venv/
 venv/
 
-# Local Mini Git repository created during testing
+# Local Mini Git repository
 .mygit/
 
 # Editor and operating-system files
@@ -15,8 +16,7 @@ venv/
 .DS_Store
 Thumbs.db
 
-#compilation  files for C
+# C build artifacts
 *.exe
-*.o 
+*.o
 *.dll
-
