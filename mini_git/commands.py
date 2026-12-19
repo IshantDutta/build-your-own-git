@@ -288,30 +288,11 @@ def execute_command(command, arguments=None):
 
             return
 
-
-                # Start a merge with another branch
-        if len(arguments) == 1:
-
-            branch_name = arguments[0]
-
-            try:
-                result = start_merge(branch_name)
-
-                print(result["message"])
-
-                # Display conflicting files, if any
-                for filename in result.get("conflicts", []):
-                    print(f"Conflict: {filename}")
-
-            except (ValueError, FileNotFoundError, RuntimeError) as error:
-                print(f"Error: {error}")
-
-            return
-
         print("Usage:")
         print("python main.py merge <branch-name>")
         print("python main.py merge --continue")
         print("python main.py merge --abort")
+
     # Handle unsupported commands
     else:
         print(f"Error: Unknown command '{command}'.")
