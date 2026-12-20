@@ -16,7 +16,7 @@ The goal of this project is to understand how Git works internally by implementi
 - **Commits and history:** Creates commits, links parent commits, updates branch references, and displays commit history.
 - **Branches:** Supports branch creation, listing, and switching.
 - **Checkout:** Restores tracked files from repository snapshots, with safety checks for uncommitted changes.
-- **Merge:** Supports fast-forward and three-way merges, conflict detection, conflict resolution workflow, merge continuation, and merge abortion.
+- **Merge:** Supports fast-forward and three-way merges, conflict detection, conflict resolution, merge continuation, and merge abortion.
 - **C core:** Implements buffer management, SHA-1 hashing, Git-style object hashing, and compressed blob storage.
 - **Python-C integration:** Uses the C SHA-1 backend when available and falls back to Python's `hashlib` implementation when it is unavailable.
 
@@ -82,7 +82,7 @@ Windows PowerShell:
 ### 3. Install dependencies
 
 ```bash
-python -m pip install pytest
+python -m pip install -r requirements.txt
 ```
 
 ### 4. Initialize a repository
@@ -116,72 +116,80 @@ python main.py checkout feature/example
 
 Run Mini Git commands from the working directory you want the `.mygit` repository to manage.
 
+## Optional: Build the C Backend (Windows)
 
-### Optional: Build the C backend (Windows)
-
-The Python implementation works without the C backend using Python's
-built-in hashlib implementation.
+The Python implementation works without the C backend using Python's built-in `hashlib` implementation.
 
 To build the native C backend:
 
-1. Install MSYS2 and the UCRT64 GCC toolchain.
+1. Install [MSYS2](https://www.msys2.org/) and the UCRT64 GCC toolchain.
 2. Open the MSYS2 UCRT64 terminal.
-3. Install the zlib development package if it is not already installed:
+3. Install GCC and zlib if they are not already installed:
 
 ```bash
 pacman -S --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib
 ```
 
-4. Navigate to the cloned project and build:
+4. Navigate to the cloned project and build the C library:
 
 ```bash
 bash c_core/build.sh
+```
+
+5. Run the C test suite:
+
+```bash
 bash c_core/test.sh
 ```
 
-5. In Windows PowerShell, configure the MSYS2 runtime directory:
+6. In Windows PowerShell, configure the MSYS2 runtime directory:
 
 ```powershell
 $env:MINI_GIT_RUNTIME_DIR = "C:\msys64\ucrt64\bin"
 ```
 
-6. Verify that the C backend loaded:
+7. Verify that the C backend loaded:
 
 ```powershell
 python -c "from mini_git.c_hash import using_c_backend; print('C backend active:', using_c_backend())"
 ```
 
-This environment variable applies to the current PowerShell session.
-If the C backend is unavailable, Mini Git automatically falls back to
-Python hashlib.
+If the backend is unavailable, Mini Git automatically falls back to Python's `hashlib` implementation.
 
+The environment variable applies to the current PowerShell session.
 
 ## Merge Workflow
 
-The implementation includes fast-forward and three-way merge functionality.
+Mini Git supports both fast-forward and three-way merging.
+
+To merge another branch:
 
 ```bash
 python main.py merge feature/example
 ```
 
-When conflicts occur, resolve the affected files and stage the resolutions before continuing:
+When conflicts occur, Mini Git reports the affected files. Resolve them manually, stage the resolved files, and continue the merge:
 
 ```bash
 python main.py add path/to/resolved-file.txt
 python main.py merge --continue
 ```
 
-To cancel an in-progress merge:
+To cancel an in-progress merge and restore the previous state:
 
 ```bash
 python main.py merge --abort
 ```
 
+Conflict-free three-way merges are completed automatically.
+
 ## Running Tests
 
 ### Python tests
 
-```bash
+Run the complete Python test suite:
+
+```powershell
 python -m pytest -q .\tests
 ```
 
@@ -194,7 +202,9 @@ bash c_core/build.sh
 bash c_core/test.sh
 ```
 
-The C build requires GCC and zlib. The Python implementation can fall back to `hashlib` when the native C library is unavailable.
+The C build requires GCC and zlib.
+
+The Python implementation can operate independently of the native C library through its `hashlib` fallback.
 
 ## Concepts Explored
 
@@ -208,16 +218,17 @@ The C build requires GCC and zlib. The Python implementation can fall back to `h
 - Commit history and parent references
 - Branch management
 - Fast-forward and three-way merging
-- Merge conflict handling
+- Merge conflict detection and resolution
 - Python-C interoperability
+- Low-level memory and buffer management in C
 
 ## Author
 
 **Ishant Chandra Dutta**
 
 - GitHub: [@IshantDutta](https://github.com/IshantDutta)
-- Profile: [GitHub Profile](https://github.com/IshantDutta/IshantDutta)
-- Project: [Build Your Own Git](https://github.com/IshantDutta/build-your-own-git)
+- GitHub Profile: https://github.com/IshantDutta
+- Project Repository: [Build Your Own Git](https://github.com/IshantDutta/build-your-own-git)
 
 ---
 
