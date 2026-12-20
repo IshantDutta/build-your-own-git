@@ -1,5 +1,4 @@
-
-# Mini Git — System Architecture
+# Mini Git - System Architecture
 
 ## 1. Overview
 
@@ -134,7 +133,7 @@ Nested directories are represented by nested tree objects.
 
 ### Object validation
 
-The object layer also reads, decompresses and validates stored objects, including their content hashes.
+Blob and tree readers validate the stored object type, declared size and content hash when reading objects. Commit reading checks compression and commit-object structure and reports malformed data as a readable error.
 
 ## 5. Staging and Index
 
@@ -197,7 +196,9 @@ The `log` command displays:
 - Author.
 - Commit message.
 
-It also provides functionality to retrieve a commit's root tree and reconstruct the file snapshot represented by that commit.
+**History traversal:** The current `log` implementation follows the first-parent chain. It presents a linear history view and does not render the full commit graph or traverse commits reachable only through a merge commit's second parent.
+
+The history module also provides functionality to retrieve a commit's root tree and reconstruct the file snapshot represented by that commit.
 
 ## 8. Branch Management
 
@@ -238,7 +239,7 @@ Branch switching updates HEAD after restoring the target snapshot.
 
 The implementation also includes rollback handling for failures during branch switching.
 
-**Current limitation:** Symbolic-link checkout is not fully supported.
+**Current limitation:** Symbolic-link entries can be represented in tree objects, but symbolic-link checkout/restoration is not supported.
 
 ## 10. Merge System
 
@@ -261,6 +262,8 @@ When both branches have independent changes, Mini Git:
 3. Compares changes made on both branches.
 4. Combines changes that can be merged automatically.
 5. Identifies conflicting files.
+
+Conflict-free three-way merges are completed automatically by the CLI by creating a merge commit.
 
 ### Conflict resolution
 
@@ -374,4 +377,16 @@ The project explores several fundamental version-control concepts:
 - Conflict detection and resolution.
 - Python-C interoperability.
 
-Mini Git is an educational implementation intended to demonstrate these concepts. It is not a complete replacement for Git or a production-ready version-control system.
+## 15. Scope and Current Limitations
+
+Mini Git deliberately implements a focused subset of version-control functionality. The following behaviour is not currently implemented:
+
+- A `status` command for summarising working-tree and staging changes.
+- Full commit-graph traversal and graph-style history display. The `log` command follows first parents only.
+- Detached HEAD operation.
+- Symbolic-link checkout/restoration.
+- Remote repository operations such as `fetch`, `pull` and `push`.
+
+These limitations are intentional boundaries of this educational implementation, not claims of compatibility with the full Git command set.
+
+Mini Git is intended to demonstrate version-control concepts. It is not a complete replacement for Git or a production-ready version-control system.
