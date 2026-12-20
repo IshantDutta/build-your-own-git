@@ -283,6 +283,28 @@ def execute_command(command, arguments=None):
                     print("Finally, complete the merge using:")
                     print("python main.py merge --continue")
 
+                # Automatically create a merge commit when there
+                # are no conflicts in a three-way merge.
+                elif result.get("status") == "merged":
+
+                    author_name = get_config("user.name")
+                    author_email = get_config("user.email")
+
+                    if not author_name or not author_email:
+                        print("Error: Configure your name and email first.")
+                        print('Use: python main.py config user.name "Your Name"')
+                        print('Use: python main.py config user.email "you@example.com"')
+                        return
+
+                    commit_hash = continue_merge(
+                        author_name,
+                        author_email,
+                        f"Merge branch '{branch_name}'"
+                    )
+
+                    print("Merge completed successfully.")
+                    print(f"Merge commit: {commit_hash}")
+
             except (ValueError, FileNotFoundError, RuntimeError) as error:
                 print(f"Error: {error}")
 

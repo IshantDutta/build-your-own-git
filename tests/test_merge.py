@@ -12,6 +12,8 @@ from mini_git.objects import git_object_hash
 from mini_git.merge import continue_merge
 from mini_git.merge import start_merge
 from mini_git.merge import abort_merge
+from mini_git.repository import init_repository, set_config
+from mini_git.commands import execute_command
 
 
 from mini_git.merge import (
@@ -1187,3 +1189,45 @@ def test_start_merge_rejects_unrelated_histories_without_changes(
 
     assert original_main_ref == main_commit
     assert original_orphan_ref == orphan_commit
+
+
+def test_cli_automatically_completes_conflict_free_merge(
+    tmp_path, monkeypatch, capsys
+):
+    """The CLI should automatically create a merge commit when no conflicts exist."""
+
+    initial_commit, feature_commit, main_commit = create_diverged_branches(
+        tmp_path, monkeypatch
+    )
+
+    # Configure author identity for the automatic merge commit.
+    set_config("user.name", "Test User")
+    set_config("user.email", "test@example.com")
+
+    # Start the merge through the CLI.
+    execute_command("merge", ["feature"])
+
+    output = capsys.readouterr().out
+
+    # The CLI should report successful completion.
+    assert "Merge changes applied successfully." in output
+    assert "Merge completed successfully." in output
+    assert "Merge commit:" in output
+
+    # The merge state should be cleared.
+    assert not Path(".mygit/MERGE_STATE").exists()
+
+    # Both branches' changes should be present.
+    assert Path("hello.txt").read_text() == "Feature content"
+    assert Path("main.txt").read_text() == "Main content"
+
+    # A genuine two-parent merge commit should exist.
+    merge_commit = Path(".mygit/refs/heads/main").read_text(
+        encoding="ascii"
+    ).strip()
+
+    assert merge_commit not in (initial_commit, feature_commit, main_commit)
+    assert get_commit_parents(merge_commit) == [
+        main_commit,
+        feature_commit
+    ]
