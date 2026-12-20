@@ -4,7 +4,12 @@ from pathlib import Path
 from mini_git.repository import init_repository
 from mini_git.index import add_file
 from mini_git.commits import create_commit
-from mini_git.history import get_commit_files, get_commit_tree_hash
+
+from mini_git.history import (
+    get_commit_files,
+    get_commit_tree_hash,
+    read_commit
+)
 
 
 def create_test_commit(tmp_path, monkeypatch):
@@ -67,3 +72,25 @@ def test_get_commit_files_returns_all_files(tmp_path, monkeypatch):
     assert len(files) == 2
     assert "hello.txt" in files
     assert "docs/notes.txt" in files
+
+def test_read_commit_detects_corrupted_object(tmp_path, monkeypatch):
+    commit_hash = create_test_commit(tmp_path, monkeypatch)
+
+    object_path = (
+        Path(".mygit")
+        / "objects"
+        / commit_hash[:2]
+        / commit_hash[2:]
+    )
+
+    # Intentionally corrupt the commit object
+    object_path.write_bytes(b"corrupted object data")
+
+    # The corrupted object should produce a readable error
+    import pytest
+
+    with pytest.raises(
+        ValueError,
+        match="Corrupted commit object"
+    ):
+        read_commit(commit_hash)

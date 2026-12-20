@@ -1,6 +1,7 @@
 
 import zlib
 from pathlib import Path
+
 from mini_git.objects import read_tree, deserialize_tree, read_blob
 
 
@@ -23,15 +24,31 @@ def read_commit(commit_hash):
 
     # Decompress the stored object
     compressed_data = object_path.read_bytes()
-    raw_data = zlib.decompress(compressed_data)
+
+    try:
+        raw_data = zlib.decompress(compressed_data)
+    except zlib.error as error:
+        raise ValueError(
+            f"Corrupted commit object: {commit_hash}"
+        ) from error
 
     # Separate object header and commit content
-    header, content = raw_data.split(b"\0", 1)
+    try:
+        header, content = raw_data.split(b"\0", 1)
+    except ValueError as error:
+        raise ValueError(
+            f"Invalid commit object format: {commit_hash}"
+        ) from error
 
     if not header.startswith(b"commit "):
         raise ValueError("Object is not a commit")
 
-    return content.decode("utf-8")
+    try:
+        return content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(
+            f"Invalid commit object content: {commit_hash}"
+        ) from error
 
 
 def get_commit_history():
@@ -75,7 +92,12 @@ def get_commit_history():
         commit_content = read_commit(current_hash)
 
         # Separate metadata from commit message
-        metadata, message = commit_content.split("\n\n", 1)
+        try:
+            metadata, message = commit_content.split("\n\n", 1)
+        except ValueError as error:
+            raise ValueError(
+                f"Invalid commit metadata: {current_hash}"
+            ) from error
 
         commit_data = {
             "hash": current_hash,
@@ -120,7 +142,6 @@ def show_log():
         print()
         print(f"    {commit['message']}")
         print()
-
 
 
 def get_commit_tree_hash(commit_hash):
