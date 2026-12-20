@@ -13,7 +13,7 @@ The goal of this project is to understand how Git works internally by implementi
 - **Blob objects:** Stores file contents using Git-style object headers, SHA-1 identifiers, and zlib compression.
 - **Tree objects:** Serializes directory structures and builds snapshots from staged files.
 - **Staging:** Tracks file changes through an index.
-- **Commits and history:** Creates commits, links parent commits, updates branch references, and displays commit history.
+- **Commits and history:** Creates commits, links parent commits, updates branch references, and displays a first-parent history.
 - **Branches:** Supports branch creation, listing, and switching.
 - **Checkout:** Restores tracked files from repository snapshots, with safety checks for uncommitted changes.
 - **Merge:** Supports fast-forward and three-way merges, conflict detection, conflict resolution, merge continuation, and merge abortion.
@@ -205,6 +205,20 @@ bash c_core/test.sh
 The C build requires GCC and zlib.
 
 The Python implementation can operate independently of the native C library through its `hashlib` fallback.
+
+## Scope and Limitations
+
+Mini Git deliberately implements a focused subset of version-control functionality. It is an educational project rather than a drop-in replacement for Git.
+
+Current limitations include:
+
+- There is no `status` command.
+- The `log` command follows the first-parent chain. It does not display a complete commit graph or list commits reachable only through a merge commit's second parent.
+- Detached HEAD operation is not supported.
+- Symbolic links can be represented in tree objects, but checkout/restoration of symbolic links is not supported.
+- Mini Git does not implement remote repository operations such as `fetch`, `pull`, or `push`.
+
+Use regular Git to manage and share the source code for this project; Mini Git manages its own local repository data in `.mygit`.
 
 ## Concepts Explored
 
